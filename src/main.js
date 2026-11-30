@@ -221,6 +221,7 @@ const dualTableContainer = document.getElementById('dualTableContainer');
 const accRowCountText = document.getElementById('accRowCountText');
 const retRowCountText = document.getElementById('retRowCountText');
 const toggleAccExpandBtn = document.getElementById('toggleAccExpandBtn');
+const toggleRetExpandBtn = document.getElementById('toggleRetExpandBtn');
 // Mode-specific and Section Control Elements
 const inputsSectionDesc = document.getElementById('inputsSectionDesc');
 const inputsGridContainer = document.getElementById('inputsGridContainer');
@@ -827,6 +828,7 @@ function syncGoalRetirementParameters({ source = 'input' } = {}) {
 
     const { curAge, retAge } = ageValidation;
     let horizon = retAge - curAge;
+    const isSip = currentPlanningMode === 'sip';
 
     // In SIP-Based Planning mode: retirement is calculated forward from SIP
     // User directly specifies SIP amount, duration, current age, retirement age, lumpsum, return, and SWP parameters
@@ -1846,7 +1848,7 @@ async function handlePdfDownload(btn) {
       includeBreakdown,
       inflation,
       swpReturn,
-      preRetirementInflation,
+      preRetirementInflation: preRetInflation,
       currentMonthlyExpense: curMonthlyExp,
       annualExpenses: annualExp,
       retirementSustainabilityYears: retSustainYears,
