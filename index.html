@@ -550,19 +550,22 @@
               </div>
             </div>
 
-            <!-- Action Buttons for SIP Calculator Mode -->
-            <div class="form-group-item full-col" id="sipActionButtonsRow" style="display: none; margin-top: 8px;">
+            <!-- Action Buttons for Investment Inputs / SIP Mode -->
+            <div class="form-group-item full-col" id="sipActionButtonsRow" style="margin-top: 14px;">
               <div class="calc-action-buttons-row">
-                <button id="calculateSipBtn" class="btn-snazzy-gold"
-                  style="flex: 1.2; justify-content: center; padding: 12px 18px; font-size: 14.5px;">
-                  <span>Calculate SIP Growth &rarr;</span>
+                <button id="calculateSipBtn" class="btn-snazzy-gold" type="button"
+                  style="flex: 1.2; justify-content: center; padding: 13px 20px; font-size: 15px; font-weight: 700; border-radius: 8px;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span id="calculateSipBtnText">Calculate Financial Plan &rarr;</span>
                 </button>
                 <button id="quickGeneratePdfBtn" class="btn-snazzy-primary" type="button"
-                  style="flex: 1.1; justify-content: center; padding: 12px 16px; font-size: 14px;">
+                  style="flex: 1.1; justify-content: center; padding: 13px 16px; font-size: 14px; font-weight: 600; border-radius: 8px;">
                   <span>📄 Generate PDF Report</span>
                 </button>
                 <button id="viewSipTablesBtn" class="btn-snazzy-outline" type="button"
-                  style="flex: 1; justify-content: center; padding: 12px 16px; font-size: 14px;">
+                  style="flex: 1; justify-content: center; padding: 13px 16px; font-size: 14px; font-weight: 600; border-radius: 8px;">
                   <span>View Calculation Table</span>
                 </button>
               </div>
@@ -649,14 +652,17 @@
             <!-- Projection Years (Hidden or Synced with Retirement Sustainability) -->
             <input type="hidden" id="projectionYears" value="20" />
 
-            <div class="form-group-item full-col" style="margin-top: 6px; display: none;">
+            <div class="form-group-item full-col" id="goalActionButtonsRow" style="margin-top: 14px;">
               <div class="calc-action-buttons-row">
-                <button id="calculateBtn" class="btn-snazzy-gold"
-                  style="flex: 1.2; justify-content: center; padding: 12px 18px; font-size: 14.5px;">
-                  <span id="calculateBtnText">Create My Plan &rarr;</span>
+                <button id="calculateBtn" class="btn-snazzy-gold" type="button"
+                  style="flex: 1.2; justify-content: center; padding: 13px 20px; font-size: 15px; font-weight: 700; border-radius: 8px;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span id="calculateBtnText">Calculate Financial Plan &rarr;</span>
                 </button>
                 <button id="viewTablesBtn" class="btn-snazzy-outline" type="button"
-                  style="flex: 1; justify-content: center; padding: 12px 16px; font-size: 14px;">
+                  style="flex: 1; justify-content: center; padding: 13px 18px; font-size: 14px; font-weight: 600; border-radius: 8px;">
                   <span>View Calculation Table</span>
                 </button>
               </div>

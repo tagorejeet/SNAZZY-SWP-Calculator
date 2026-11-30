@@ -232,6 +232,8 @@ const investmentCardStagePill = document.getElementById('investmentCardStagePill
 const retirementSwpCard = document.getElementById('retirementSwpCard');
 const sipActionButtonsRow = document.getElementById('sipActionButtonsRow');
 const calculateSipBtn = document.getElementById('calculateSipBtn');
+const calculateSipBtnText = document.getElementById('calculateSipBtnText');
+const goalActionButtonsRow = document.getElementById('goalActionButtonsRow');
 const viewSipTablesBtn = document.getElementById('viewSipTablesBtn');
 
 const snapshotSectionTitle = document.getElementById('snapshotSectionTitle');
@@ -607,9 +609,15 @@ function applyPlanningModeUI(mode) {
     monthlySipEl.classList.toggle('is-auto-calc', isGoal);
   }
 
-  // SIP action buttons inside Card 2
+  // Action buttons inside Card 2 and Card 3
   if (sipActionButtonsRow) {
-    sipActionButtonsRow.style.display = isSip ? 'block' : 'none';
+    sipActionButtonsRow.style.display = isReport ? 'none' : 'block';
+  }
+  if (calculateSipBtnText) {
+    calculateSipBtnText.textContent = isSip ? 'Calculate SIP Growth →' : 'Calculate Financial Plan →';
+  }
+  if (goalActionButtonsRow) {
+    goalActionButtonsRow.style.display = isReport ? 'none' : 'block';
   }
 
   // Client Name Card visibility in Client View mode or Report mode
@@ -925,7 +933,7 @@ function syncGoalRetirementParameters({ source = 'input' } = {}) {
     const swpRetPercent = parseNumberInput(swpReturnEl ? swpReturnEl.value : 9, 9);
 
     // Initial Lumpsum (flexible, 0 or any amount)
-    const lumpsumVal = Math.max(0, parseNumberInput(lumpsumEl ? lumpsumEl.value : 500000, 500000));
+    const lumpsumVal = Math.max(0, parseNumberInput(lumpsumEl ? lumpsumEl.value : 0, 0));
 
     // Expected Accumulation Return (% p.a.)
     const expReturnVal = parseNumberInput(expectedReturnEl ? expectedReturnEl.value : 12, 12);
@@ -1902,7 +1910,7 @@ function setupListeners() {
         if (sipRetirementAgeEl) sipRetirementAgeEl.focus();
         return;
       }
-      updatePlanInternal();
+      updatePlan();
 
       const sipYrs = parseNumberInput(sipPeriodYearsEl.value, 20);
       const originalText = calculateSipBtn.innerHTML;
