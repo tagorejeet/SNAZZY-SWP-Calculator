@@ -134,11 +134,71 @@ export async function generateExcelWorkbook(planData) {
     if (format) c.numFmt = format;
   };
 
+  const colLetterToIndex = (col) => col.charCodeAt(0) - 64; // A=1 .. N=14
+
+  const setMergedCell = (colStart, colEnd, row, { value, font, alignment, fill, border, numFmt }) => {
+    const startIdx = colLetterToIndex(colStart);
+    const endIdx = colLetterToIndex(colEnd);
+    sheet.mergeCells(`${colStart}${row}:${colEnd}${row}`);
+    const master = sheet.getCell(`${colStart}${row}`);
+    master.value = value;
+    if (font) master.font = font;
+    if (alignment) master.alignment = alignment;
+    if (numFmt) master.numFmt = numFmt;
+    for (let c = startIdx; c <= endIdx; c++) {
+      const cell = sheet.getRow(row).getCell(c);
+      if (fill) cell.fill = fill;
+      if (border) {
+        cell.border = {
+          top: border.top,
+          bottom: border.bottom,
+          left: c === startIdx ? border.left : undefined,
+          right: c === endIdx ? border.right : undefined,
+        };
+      }
+    }
+    return master;
+  };
+
+  const setMergedHeaderLabel = (colStart, colEnd, row, text) =>
+    setMergedCell(colStart, colEnd, row, {
+      value: text,
+      font: { name: FONT_NAME, size: 10, bold: true, color: { argb: 'FF334155' } },
+      alignment: { horizontal: 'left', vertical: 'middle' },
+      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_LABEL_BG } },
+      border: thinBorder,
+    });
+
+  const setMergedInputValue = (colStart, colEnd, row, value, format = null) =>
+    setMergedCell(colStart, colEnd, row, {
+      value,
+      font: { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF0F172A' } },
+      alignment: { horizontal: 'right', vertical: 'middle' },
+      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_INPUT_BG } },
+      border: mediumBorder,
+      numFmt: format,
+    });
+
+  const setMergedCalcValue = (colStart, colEnd, row, formula, precalculated, format = null, fontColor = 'FF1E3A8A') =>
+    setMergedCell(colStart, colEnd, row, {
+      value: formula !== null ? { formula, result: precalculated } : precalculated,
+      font: { name: FONT_NAME, size: 11, bold: true, color: { argb: fontColor } },
+      alignment: { horizontal: 'right', vertical: 'middle' },
+      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_CALC_BG } },
+      border: thinBorder,
+      numFmt: format,
+    });
+
   const lastAccRow = 6 + accumulationRows.length;
+  const curMoExp = inputs.currentMonthlyExpense || Math.round((inputs.annualExpensesToday || 600000) / 12) || 50000;
+  const preRetInf = (inputs.preRetirementInflation !== undefined ? inputs.preRetirementInflation : 8) / 100;
+  const monthlyExpAtRet = Math.round(inputs.annualExpenses / 12);
+  const targetRetAge = inputs.retirementAge || (inputs.currentAge + inputs.sipPeriodYears);
+  const reqCorpusVal = summary.requiredRetirementCorpus || summary.finalAccumulationCorpus;
 
   // Row 2
   sheet.getRow(2).height = 24;
-  setHeaderLabel('A2', inputs.planningMode === 'goal' ? 'Required SIP' : 'SIP / Month');
+  setHeaderLabel('A2', 'SIP / Month');
   setInputValue('B2', inputs.monthlySip, CURRENCY_FMT);
   setHeaderLabel('C2', 'Initial Lumpsum');
   setInputValue('D2', inputs.lumpsum, CURRENCY_FMT);
@@ -146,40 +206,27 @@ export async function generateExcelWorkbook(planData) {
   const totalInvFormula = `SUM(E7:E${lastAccRow})+D2`;
   setCalcValue('F2', totalInvFormula, summary.totalInvested, CURRENCY_FMT);
 
-  // Step-up parameter in G2:H2
-  setHeaderLabel('G2', 'Annual Step-Up');
+  let curMoExpRef = 'I2';
+  let preRetInfRef = 'M2';
   if (inputs.stepUpEnabled) {
+    setHeaderLabel('G2', 'Annual Step-Up');
     if (inputs.stepUpType === 'percent') {
       setInputValue('H2', inputs.stepUpValue / 100, PERCENT_FMT);
     } else {
       setInputValue('H2', inputs.stepUpValue, CURRENCY_FMT);
     }
+    setMergedHeaderLabel('I', 'J', 2, 'Current Mo. Exp');
+    setInputValue('K2', curMoExp, CURRENCY_FMT);
+    setMergedHeaderLabel('L', 'M', 2, 'Pre-Ret Inflation');
+    setInputValue('N2', preRetInf, PERCENT_FMT);
+    curMoExpRef = 'K2';
+    preRetInfRef = 'N2';
   } else {
-    const cellH2 = sheet.getCell('H2');
-    cellH2.value = 'None (Standard)';
-    cellH2.font = { name: FONT_NAME, size: 10, italic: true, color: { argb: 'FF64748B' } };
-    cellH2.alignment = { horizontal: 'center', vertical: 'middle' };
-    cellH2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_INPUT_BG } };
-    cellH2.border = mediumBorder;
+    setMergedHeaderLabel('G', 'H', 2, 'Current Mo. Exp');
+    setMergedInputValue('I', 'J', 2, curMoExp, CURRENCY_FMT);
+    setMergedHeaderLabel('K', 'L', 2, 'Pre-Ret Inflation');
+    setMergedInputValue('M', 'N', 2, preRetInf, PERCENT_FMT);
   }
-
-  // Goal & Lifestyle Inputs: I2:N2
-  setHeaderLabel('I2', 'Current Mo. Exp');
-  const curMoExp = inputs.currentMonthlyExpense || Math.round((inputs.annualExpensesToday || 600000) / 12) || 50000;
-  setInputValue('J2', curMoExp, CURRENCY_FMT);
-
-  setHeaderLabel('K2', 'Pre-Ret Inflation');
-  const preRetInf = (inputs.preRetirementInflation !== undefined ? inputs.preRetirementInflation : 8) / 100;
-  setInputValue('L2', preRetInf, PERCENT_FMT);
-
-  setHeaderLabel('M2', 'Ret. Sustainability');
-  const retSustainYears = inputs.retirementSustainabilityYears || inputs.projectionYears || 20;
-  const cellN2 = sheet.getCell('N2');
-  cellN2.value = `${retSustainYears} Years`;
-  cellN2.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: 'FF0F172A' } };
-  cellN2.alignment = { horizontal: 'center', vertical: 'middle' };
-  cellN2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_INPUT_BG } };
-  cellN2.border = mediumBorder;
 
   // Row 3
   sheet.getRow(3).height = 24;
@@ -188,53 +235,23 @@ export async function generateExcelWorkbook(planData) {
   setHeaderLabel('C3', 'Expected Return');
   setInputValue('D3', inputs.expectedReturn / 100, PERCENT_FMT);
 
-  // E3:F3 - Annual Household Expenses at Retirement (Formula connected to J3)
+  // E3:F3 - Annual Household Expenses at Retirement (Formula connected to I3)
   setHeaderLabel('E3', 'Annual Exp @ Ret');
   const cellF3 = sheet.getCell('F3');
-  cellF3.value = { formula: `J3*12`, result: inputs.annualExpenses };
+  cellF3.value = { formula: `I3*12`, result: inputs.annualExpenses };
   cellF3.font = { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF0F172A' } };
   cellF3.alignment = { horizontal: 'right', vertical: 'middle' };
   cellF3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_INPUT_BG } };
   cellF3.border = mediumBorder;
   cellF3.numFmt = CURRENCY_FMT;
 
-  // G3:H3 - Retirement Age (Formula: B4 + B3)
-  setHeaderLabel('G3', 'Retirement Age');
-  const targetRetAge = inputs.retirementAge || (inputs.currentAge + inputs.sipPeriodYears);
-  setCalcValue('H3', `B4+B3`, targetRetAge);
+  // G3:J3 - Monthly Expense at Retirement (Formula: curMoExp * (1 + preRetInf) ^ B3)
+  setMergedHeaderLabel('G', 'H', 3, 'Monthly Exp @ Ret');
+  setMergedCalcValue('I', 'J', 3, `ROUND(${curMoExpRef}*(1+${preRetInfRef})^B3, 0)`, monthlyExpAtRet, CURRENCY_FMT);
 
-  // I3:J3 - Monthly Expense at Retirement (Formula: J2 * (1 + L2) ^ B3)
-  setHeaderLabel('I3', 'Monthly Exp @ Ret');
-  const monthlyExpAtRet = Math.round(inputs.annualExpenses / 12);
-  const cellJ3 = sheet.getCell('J3');
-  cellJ3.value = { formula: `ROUND(J2*(1+L2)^B3, 0)`, result: monthlyExpAtRet };
-  cellJ3.font = { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF1E3A8A' } };
-  cellJ3.alignment = { horizontal: 'right', vertical: 'middle' };
-  cellJ3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_CALC_BG } };
-  cellJ3.border = thinBorder;
-  cellJ3.numFmt = CURRENCY_FMT;
-
-  // K3:L3 - Required Retirement Corpus
-  setHeaderLabel('K3', 'Required Corpus');
-  const reqCorpusVal = summary.requiredRetirementCorpus || summary.finalAccumulationCorpus;
-  const cellL3 = sheet.getCell('L3');
-  cellL3.value = reqCorpusVal;
-  cellL3.font = { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF0D9488' } };
-  cellL3.alignment = { horizontal: 'right', vertical: 'middle' };
-  cellL3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_CALC_BG } };
-  cellL3.border = thinBorder;
-  cellL3.numFmt = CURRENCY_FMT;
-
-  // M3:N3 - Required Monthly SIP
-  setHeaderLabel('M3', 'Required SIP');
-  const reqSipVal = inputs.requiredMonthlySip || inputs.monthlySip;
-  const cellN3 = sheet.getCell('N3');
-  cellN3.value = reqSipVal;
-  cellN3.font = { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF0D9488' } };
-  cellN3.alignment = { horizontal: 'right', vertical: 'middle' };
-  cellN3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_CALC_BG } };
-  cellN3.border = thinBorder;
-  cellN3.numFmt = CURRENCY_FMT;
+  // K3:N3 - Required Retirement Corpus
+  setMergedHeaderLabel('K', 'L', 3, 'Required Corpus');
+  setMergedCalcValue('M', 'N', 3, null, reqCorpusVal, CURRENCY_FMT, 'FF0D9488');
 
   // Row 4
   sheet.getRow(4).height = 24;
@@ -245,27 +262,13 @@ export async function generateExcelWorkbook(planData) {
   setHeaderLabel('E4', 'Ret. Inflation');
   setInputValue('F4', inputs.inflation / 100, PERCENT_FMT);
 
-  // G4:H4 - Final Projected Corpus
-  setHeaderLabel('G4', 'Projected Corpus');
-  setCalcValue('H4', `G${lastAccRow}`, summary.finalAccumulationCorpus, CURRENCY_FMT);
+  // G4:J4 - Retirement Age (Formula: B4 + B3)
+  setMergedHeaderLabel('G', 'H', 4, 'Retirement Age');
+  setMergedCalcValue('I', 'J', 4, `B4+B3`, targetRetAge);
 
-  // I4:J4 - Planning Mode
-  setHeaderLabel('I4', 'Planning Mode');
-  const cellJ4 = sheet.getCell('J4');
-  cellJ4.value = inputs.planningMode === 'goal' ? '🎯 Goal-Based' : '📈 SIP-Based';
-  cellJ4.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: 'FF1E293B' } };
-  cellJ4.alignment = { horizontal: 'center', vertical: 'middle' };
-  cellJ4.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_LABEL_BG } };
-  cellJ4.border = thinBorder;
-
-  // K4:N4 - Client Advisory Sustainability Status
-  sheet.mergeCells('K4:N4');
-  const advisoryCell = sheet.getCell('K4');
-  advisoryCell.value = `Sustainability: ${summary.sustainabilityText}`;
-  advisoryCell.font = { name: FONT_NAME, size: 10, bold: true, color: summary.isExhaustedEver ? { argb: 'FFB91C1C' } : { argb: 'FF15803D' } };
-  advisoryCell.alignment = { horizontal: 'center', vertical: 'middle' };
-  advisoryCell.fill = { type: 'pattern', pattern: 'solid', fgColor: summary.isExhaustedEver ? { argb: 'FFFEE2E2' } : { argb: 'FFDCFCE7' } };
-  advisoryCell.border = thinBorder;
+  // K4:N4 - Final Projected Corpus
+  setMergedHeaderLabel('K', 'L', 4, 'Projected Corpus');
+  setMergedCalcValue('M', 'N', 4, `G${lastAccRow}`, summary.finalAccumulationCorpus, CURRENCY_FMT);
 
   // ROW 5: SECTION HEADERS
   sheet.getRow(5).height = 28;
