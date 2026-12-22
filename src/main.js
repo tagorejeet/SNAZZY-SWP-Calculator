@@ -145,23 +145,6 @@ const futureExpensesMap = {};
 const futureExpenseReasonsMap = {};
 
 let isSyncingGoalFlow = false;
-let currentViewMode = 'client';
-
-/**
- * Sets the active presentation view mode ('client' or 'advisor').
- * Default is 'client' mode.
- * @param {'client'|'advisor'} mode
- */
-function setViewMode(mode) {
-  currentViewMode = mode;
-  const isClient = mode === 'client';
-  if (clientModeBtn) clientModeBtn.classList.toggle('active', isClient);
-  if (advisorModeBtn) advisorModeBtn.classList.toggle('active', !isClient);
-  if (clientNameCard) {
-    clientNameCard.classList.toggle('active', isClient || currentPlanningMode === 'report');
-  }
-  document.body.classList.toggle('client-view-active', isClient);
-}
 
 // Action Buttons
 const calculateBtn = document.getElementById('calculateBtn');
@@ -170,9 +153,7 @@ const viewTablesBtn = document.getElementById('viewTablesBtn');
 const downloadExcelBtn = document.getElementById('downloadExcelBtn');
 const quickDownloadExcelBtn = document.getElementById('quickDownloadExcelBtn');
 
-// Presentation Mode Elements
-const advisorModeBtn = document.getElementById('advisorModeBtn');
-const clientModeBtn = document.getElementById('clientModeBtn');
+// Client Details Elements
 const clientNameCard = document.getElementById('clientNameCard');
 const clientNameInput = document.getElementById('clientNameInput');
 const reportDateBadge = document.getElementById('reportDateBadge');
@@ -620,9 +601,9 @@ function applyPlanningModeUI(mode) {
     goalActionButtonsRow.style.display = isReport ? 'none' : 'block';
   }
 
-  // Client Name Card visibility in Client View mode or Report mode
+  // Keep Client Name Card visible in Client View
   if (clientNameCard) {
-    clientNameCard.classList.toggle('active', currentViewMode === 'client' || isReport);
+    clientNameCard.classList.add('active');
   }
 
   // Step-up preview item state
@@ -2357,17 +2338,6 @@ function setupListeners() {
     });
   });
 
-  // Client View Mode Toggle
-  if (advisorModeBtn && clientModeBtn) {
-    advisorModeBtn.addEventListener('click', () => {
-      setViewMode('advisor');
-    });
-
-    clientModeBtn.addEventListener('click', () => {
-      setViewMode('client');
-    });
-  }
-
   // Set report date badge
   if (reportDateBadge) {
     const now = new Date();
@@ -2379,7 +2349,7 @@ function setupListeners() {
 function initApp() {
   syncFutureExpenseYearOptions();
   setupListeners();
-  setViewMode('client');
+  document.body.classList.add('client-view-active');
   renderReportScenarios();
   updateReportStructurePageCount();
   applyPlanningModeUI(currentPlanningMode);
