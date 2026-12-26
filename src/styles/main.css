@@ -2879,3 +2879,187 @@ tr.row-exhausted td {
     height: 230px;
   }
 }
+
+/* ==========================================================================
+   THREE-FUND SWP ALLOCATION & RESERVE PANEL (SIP-BASED PLANNING ONLY)
+   ========================================================================== */
+.three-fund-panel {
+  background: var(--snazzy-surface-subtle);
+  border: 1px solid var(--snazzy-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  margin-top: 2px;
+}
+
+.three-fund-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--snazzy-border-subtle);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--snazzy-navy);
+}
+
+.three-fund-alloc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--snazzy-navy);
+}
+
+.alloc-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 12px;
+}
+
+.alloc-badge-valid {
+  background: var(--snazzy-emerald-light);
+  color: var(--snazzy-emerald);
+  border: 1px solid rgba(14, 112, 64, 0.25);
+}
+
+.alloc-badge-error {
+  background: var(--snazzy-burgundy-light);
+  color: var(--snazzy-burgundy);
+  border: 1px solid rgba(137, 18, 40, 0.3);
+}
+
+.three-fund-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.three-fund-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: #FFFFFF;
+  border: 1px solid var(--snazzy-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.three-fund-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 150px;
+  flex: 1 1 150px;
+}
+
+.three-fund-name strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--snazzy-navy);
+}
+
+.three-fund-name small {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--snazzy-text-muted);
+  font-family: var(--font-numbers);
+}
+
+.fund-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.fund-dot-eq {
+  background: var(--snazzy-navy);
+}
+
+.fund-dot-baf {
+  background: var(--snazzy-gold);
+}
+
+.fund-dot-liq {
+  background: var(--snazzy-emerald);
+}
+
+.three-fund-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  flex: 1.4 1 210px;
+  min-width: 0;
+}
+
+.three-fund-inputs .snazzy-input {
+  padding: 8px 42px 8px 10px;
+  font-size: 13px;
+}
+
+.three-fund-inputs .input-symbol-suffix {
+  right: 10px;
+  font-size: 11px;
+}
+
+.three-fund-reserve-box {
+  margin-top: 12px;
+  background: #FFFFFF;
+  border: 1px solid rgba(205, 155, 48, 0.35);
+  border-left: 3px solid var(--snazzy-gold);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.three-fund-reserve-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--snazzy-navy);
+}
+
+.three-fund-reserve-top strong {
+  font-family: var(--font-numbers);
+  font-size: 13.5px;
+  color: var(--snazzy-emerald);
+}
+
+.three-fund-reserve-note {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--snazzy-text-muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 540px) {
+  .three-fund-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .three-fund-name {
+    min-width: 0;
+    flex: none;
+  }
+
+  .three-fund-inputs {
+    flex: none;
+    width: 100%;
+  }
+}
+

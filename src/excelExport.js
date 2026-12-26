@@ -7,7 +7,8 @@ import { SNAZZY_LOGO_BASE64 } from './utils/logoBase64.js';
  * Indian Rupee formatting, and clean side-by-side tables.
  */
 export async function generateExcelWorkbook(planData) {
-  const { inputs, summary, accumulationRows, retirementRows } = planData;
+  const { inputs, summary, accumulationRows, retirementRows, isThreeFundSwp } = planData;
+  const isThreeFund = Boolean(isThreeFundSwp);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Snazzy Financial Planning';
   workbook.lastModifiedBy = 'Snazzy Financial Planning Advisor';
@@ -190,6 +191,7 @@ export async function generateExcelWorkbook(planData) {
     });
 
   const lastAccRow = 6 + accumulationRows.length;
+  const hasAccRows = accumulationRows.length > 0;
   const curMoExp = inputs.currentMonthlyExpense || Math.round((inputs.annualExpensesToday || 600000) / 12) || 50000;
   const preRetInf = (inputs.preRetirementInflation !== undefined ? inputs.preRetirementInflation : 8) / 100;
   const monthlyExpAtRet = Math.round(inputs.annualExpenses / 12);
@@ -203,7 +205,7 @@ export async function generateExcelWorkbook(planData) {
   setHeaderLabel('C2', 'Initial Lumpsum');
   setInputValue('D2', inputs.lumpsum, CURRENCY_FMT);
   setHeaderLabel('E2', 'Total Investment');
-  const totalInvFormula = `SUM(E7:E${lastAccRow})+D2`;
+  const totalInvFormula = hasAccRows ? `SUM(E7:E${lastAccRow})+D2` : `D2`;
   setCalcValue('F2', totalInvFormula, summary.totalInvested, CURRENCY_FMT);
 
   let curMoExpRef = 'I2';
@@ -238,16 +240,28 @@ export async function generateExcelWorkbook(planData) {
   // E3:F3 - Annual Household Expenses at Retirement (Formula connected to I3)
   setHeaderLabel('E3', 'Annual Exp @ Ret');
   const cellF3 = sheet.getCell('F3');
-  cellF3.value = { formula: `I3*12`, result: inputs.annualExpenses };
+  const annualExpInit = (isThreeFund && summary.initialAnnualExpense !== undefined) ? summary.initialAnnualExpense : inputs.annualExpenses;
+  const monthlyExpInit = Math.round(annualExpInit / 12);
+  cellF3.value = (isThreeFund && inputs.useManualAnnualExpense)
+    ? annualExpInit
+    : { formula: `I3*12`, result: annualExpInit };
   cellF3.font = { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF0F172A' } };
   cellF3.alignment = { horizontal: 'right', vertical: 'middle' };
   cellF3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_INPUT_BG } };
   cellF3.border = mediumBorder;
   cellF3.numFmt = CURRENCY_FMT;
 
-  // G3:J3 - Monthly Expense at Retirement (Formula: curMoExp * (1 + preRetInf) ^ B3)
+  // G3:J3 - Monthly Expense at Retirement
   setMergedHeaderLabel('G', 'H', 3, 'Monthly Exp @ Ret');
-  setMergedCalcValue('I', 'J', 3, `ROUND(${curMoExpRef}*(1+${preRetInfRef})^B3, 0)`, monthlyExpAtRet, CURRENCY_FMT);
+  let monthlyExpFormula = `ROUND(${curMoExpRef}*(1+${preRetInfRef})^B3, 0)`;
+  if (isThreeFund) {
+    const monthsToSwp = Math.max(0, (((summary.swpStartYear || inputs.startYear) - inputs.startYear) * 12) + ((summary.swpStartMonth || inputs.startMonth) - inputs.startMonth));
+    const yearsToSwp = monthsToSwp / 12;
+    monthlyExpFormula = inputs.useManualAnnualExpense
+      ? null
+      : `ROUND(${curMoExpRef}*(1+${preRetInfRef})^${yearsToSwp}, 0)`;
+  }
+  setMergedCalcValue('I', 'J', 3, monthlyExpFormula, monthlyExpInit, CURRENCY_FMT);
 
   // K3:N3 - Required Retirement Corpus
   setMergedHeaderLabel('K', 'L', 3, 'Required Corpus');
@@ -262,13 +276,19 @@ export async function generateExcelWorkbook(planData) {
   setHeaderLabel('E4', 'Ret. Inflation');
   setInputValue('F4', inputs.inflation / 100, PERCENT_FMT);
 
-  // G4:J4 - Retirement Age (Formula: B4 + B3)
+  // G4:J4 - Retirement Age
   setMergedHeaderLabel('G', 'H', 4, 'Retirement Age');
-  setMergedCalcValue('I', 'J', 4, `B4+B3`, targetRetAge);
+  const displayRetAge = (isThreeFund && summary.swpStartAge !== undefined) ? summary.swpStartAge : targetRetAge;
+  setMergedCalcValue('I', 'J', 4, (summary.growthPauseYears > 0 || (isThreeFund && summary.defermentGapMonths > 0)) ? null : `B4+B3`, displayRetAge);
 
   // K4:N4 - Final Projected Corpus
   setMergedHeaderLabel('K', 'L', 4, 'Projected Corpus');
-  setMergedCalcValue('M', 'N', 4, `G${lastAccRow}`, summary.finalAccumulationCorpus, CURRENCY_FMT);
+  const projectedSwpCorpus = (isThreeFund && summary.corpusAtSwpStart !== undefined) ? summary.corpusAtSwpStart : summary.finalAccumulationCorpus;
+  const projectedCorpusBaseRef = hasAccRows ? `G${lastAccRow}` : `D2`;
+  const projectedCorpusFormula = (isThreeFund && summary.defermentGapMonths > 0)
+    ? `${projectedCorpusBaseRef}*(1+D3/12)^${summary.defermentGapMonths}`
+    : projectedCorpusBaseRef;
+  setMergedCalcValue('M', 'N', 4, projectedCorpusFormula, projectedSwpCorpus, CURRENCY_FMT);
 
   // ROW 5: SECTION HEADERS
   sheet.getRow(5).height = 28;
@@ -315,7 +335,7 @@ export async function generateExcelWorkbook(planData) {
   const colHeadersRet = [
     { col: 'I', text: 'Your Age' },
     { col: 'J', text: 'Amount @ Year Beginning' },
-    { col: 'K', text: `Gain @ ${swpReturnText} / Annum` },
+    { col: 'K', text: isThreeFund ? 'Total Gain (3 Funds)' : `Gain @ ${swpReturnText} / Annum` },
     { col: 'L', text: 'Inflation' },
     { col: 'M', text: 'Annual Household Expenses' },
     { col: 'N', text: 'Amount @ Year End' },
@@ -456,8 +476,8 @@ export async function generateExcelWorkbook(planData) {
       // I: Your Age
       const cellI = sheet.getCell(`I${rowNum}`);
       if (i === 0) {
-        // Points to age after last accumulation row
-        cellI.value = { formula: `H${lastAccRow}+1`, result: ret.age };
+        // Points to age after last accumulation row, or Current/SWP Start Age if 0 accumulation years
+        cellI.value = { formula: (hasAccRows && !isThreeFund) ? `H${lastAccRow}+1` : (isThreeFund ? `$I$4` : `$B$4`), result: ret.age };
       } else {
         cellI.value = { formula: `I${rowNum - 1}+1`, result: ret.age };
       }
@@ -467,11 +487,9 @@ export async function generateExcelWorkbook(planData) {
       cellI.border = thinBorder;
 
       // J: Amount @ Year Beginning
-      // Year 1: G{lastAccRow}
-      // Year N: N{r-1}
       const cellJ = sheet.getCell(`J${rowNum}`);
       if (i === 0) {
-        cellJ.value = { formula: `G${lastAccRow}`, result: ret.beginningCorpus };
+        cellJ.value = { formula: isThreeFund ? `$M$4` : (hasAccRows ? `G${lastAccRow}` : `$D$2`), result: ret.beginningCorpus };
       } else {
         cellJ.value = { formula: `N${rowNum - 1}`, result: ret.beginningCorpus };
       }
@@ -480,12 +498,17 @@ export async function generateExcelWorkbook(planData) {
       cellJ.numFmt = CURRENCY_FMT;
       cellJ.border = thinBorder;
 
-      // K: Gain @ SWP Return (reflecting true 12-month SWP compounding)
-      // Uses Excel's FV function with payment at start of period (type=1) to simulate 12 months exactly:
-      // FV(rate, nper, pmt, [pv], [type]): FV($D$4/12, 12, M{r}/12, -J{r}, 1) = Month 12 closing corpus
-      // Gain = Closing Corpus - Opening Corpus + Total Withdrawal
+      // K: Total Gain (3-Fund monthly sum on Sheet 2 when isThreeFund, else single-fund FV formula)
+      const threeFundSheetName = '3-Fund Monthly Breakdown';
+      const mStartRow = 6 + (i * 12);
+      const mEndRow = mStartRow + 11;
       const cellK = sheet.getCell(`K${rowNum}`);
-      if (isDepletedOrExhausted) {
+      if (isThreeFund) {
+        cellK.value = {
+          formula: `SUM('${threeFundSheetName}'!O${mStartRow}:O${mEndRow})`,
+          result: ret.gain,
+        };
+      } else if (isDepletedOrExhausted) {
         cellK.value = ret.gain;
       } else {
         cellK.value = {
@@ -499,7 +522,6 @@ export async function generateExcelWorkbook(planData) {
       cellK.border = thinBorder;
 
       // L: Inflation
-      // $F$4
       const cellL = sheet.getCell(`L${rowNum}`);
       cellL.value = { formula: `$F$4`, result: inputs.inflation / 100 };
       cellL.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -507,14 +529,14 @@ export async function generateExcelWorkbook(planData) {
       cellL.numFmt = PERCENT_FMT;
       cellL.border = thinBorder;
 
-      // M: Annual Household Expenses
-      // Year 1: $F$3
-      // Year N: M{r-1}*(1+L{r})
+      // M: Annual Household Expenses (matches website schedule in all years)
       const cellM = sheet.getCell(`M${rowNum}`);
       if (i === 0) {
         cellM.value = { formula: `$F$3`, result: ret.householdExpense };
       } else {
-        cellM.value = { formula: `IF(J${rowNum}<=0, 0, M${rowNum - 1}*(1+L${rowNum}))`, result: ret.householdExpense };
+        cellM.value = isThreeFund
+          ? { formula: `M${rowNum - 1}*(1+L${rowNum})`, result: ret.householdExpense }
+          : { formula: `IF(J${rowNum}<=0, 0, M${rowNum - 1}*(1+L${rowNum}))`, result: ret.householdExpense };
       }
       cellM.alignment = { horizontal: 'right', vertical: 'middle' };
       cellM.font = { name: FONT_NAME, size: 10 };
@@ -522,9 +544,15 @@ export async function generateExcelWorkbook(planData) {
       cellM.border = thinBorder;
 
       // N: Amount @ Year End
-      // IF(J{r}<=0, 0, MAX(0, J${rowNum}+K${rowNum}-M${rowNum}))
       const cellN = sheet.getCell(`N${rowNum}`);
-      cellN.value = { formula: `IF(J${rowNum}<=0, 0, MAX(0, J${rowNum}+K${rowNum}-M${rowNum}))`, result: ret.endCorpus };
+      if (isThreeFund) {
+        cellN.value = {
+          formula: `'${threeFundSheetName}'!S${mEndRow}`,
+          result: ret.endCorpus,
+        };
+      } else {
+        cellN.value = { formula: `IF(J${rowNum}<=0, 0, MAX(0, J${rowNum}+K${rowNum}-M${rowNum}))`, result: ret.endCorpus };
+      }
       cellN.alignment = { horizontal: 'right', vertical: 'middle' };
       cellN.font = { name: FONT_NAME, size: 10, bold: true };
       cellN.numFmt = CURRENCY_FMT;
@@ -544,6 +572,147 @@ export async function generateExcelWorkbook(planData) {
   footerCell.value = 'Disclaimer: This calculator is an illustration based on the assumptions entered. Actual investment returns, inflation, and expenses may vary. This calculation does not guarantee future returns.';
   footerCell.font = { name: FONT_NAME, size: 9, italic: true, color: { argb: 'FF64748B' } };
   footerCell.alignment = { horizontal: 'left', vertical: 'middle' };
+
+  // Sheet 2: Full Month-by-Month 3-Fund SWP Breakdown (SIP-Based 3-Fund SWP Mode ONLY)
+  if (isThreeFund && retirementRows && retirementRows.length > 0) {
+    const tfSheet = workbook.addWorksheet('3-Fund Monthly Breakdown', {
+      views: [{ state: 'frozen', xSplit: 0, ySplit: 5 }],
+      properties: { defaultRowHeight: 20 },
+    });
+
+    tfSheet.columns = [
+      { key: 'A', width: 24 }, // SWP Year
+      { key: 'B', width: 16 }, // Month
+      { key: 'C', width: 20 }, // 36-Mo Reserve Target
+      { key: 'D', width: 18 }, // Opening Equity
+      { key: 'E', width: 18 }, // Opening BAF
+      { key: 'F', width: 18 }, // Opening Liquid
+      { key: 'G', width: 18 }, // Eq -> BAF
+      { key: 'H', width: 18 }, // BAF -> Liq
+      { key: 'I', width: 18 }, // BAF Refill
+      { key: 'J', width: 18 }, // Household Withdrawal
+      { key: 'K', width: 18 }, // Additional Expense
+      { key: 'L', width: 17 }, // Equity Gain
+      { key: 'M', width: 17 }, // BAF Gain
+      { key: 'N', width: 17 }, // Liquid Gain
+      { key: 'O', width: 18 }, // Total Monthly Gain
+      { key: 'P', width: 18 }, // Closing Equity
+      { key: 'Q', width: 18 }, // Closing BAF
+      { key: 'R', width: 18 }, // Closing Liquid
+      { key: 'S', width: 20 }, // Total Ending Corpus
+    ];
+
+    tfSheet.mergeCells('A1:S1');
+    const tfTitle = tfSheet.getCell('A1');
+    tfTitle.value = 'THREE-FUND SWP MONTH-BY-MONTH BREAKDOWN  (EQUITY → BALANCED ADVANTAGE → LIQUID → CLIENT)';
+    tfTitle.font = { name: FONT_NAME, size: 12, bold: true, color: { argb: COLOR_TITLE_TEXT } };
+    tfTitle.alignment = { horizontal: 'center', vertical: 'middle' };
+    tfTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_TITLE_BG } };
+    tfSheet.getRow(1).height = 32;
+
+    const setTfLabel = (ref, txt) => {
+      const c = tfSheet.getCell(ref);
+      c.value = txt;
+      c.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: 'FF334155' } };
+      c.alignment = { horizontal: 'left', vertical: 'middle' };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_LABEL_BG } };
+      c.border = thinBorder;
+    };
+    const setTfParam = (ref, val, fmt) => {
+      const c = tfSheet.getCell(ref);
+      c.value = val;
+      c.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: 'FF0F172A' } };
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_INPUT_BG } };
+      c.border = mediumBorder;
+      if (fmt) c.numFmt = fmt;
+    };
+
+    tfSheet.getRow(2).height = 22;
+    setTfLabel('A2', 'Equity Return');
+    setTfParam('B2', (inputs.equityReturn !== undefined ? inputs.equityReturn : 12) / 100, PERCENT_FMT);
+    setTfLabel('C2', 'BAF Return');
+    setTfParam('D2', (inputs.bafReturn !== undefined ? inputs.bafReturn : 10) / 100, PERCENT_FMT);
+    setTfLabel('E2', 'Liquid Return');
+    setTfParam('F2', (inputs.liquidReturn !== undefined ? inputs.liquidReturn : 5) / 100, PERCENT_FMT);
+    setTfLabel('G2', 'Equity Alloc %');
+    setTfParam('H2', (inputs.equityAllocation !== undefined ? inputs.equityAllocation : 60) / 100, PERCENT_FMT);
+    setTfLabel('I2', 'BAF Alloc %');
+    setTfParam('J2', (inputs.bafAllocation !== undefined ? inputs.bafAllocation : 20) / 100, PERCENT_FMT);
+    setTfLabel('K2', 'Liquid Alloc %');
+    setTfParam('L2', (inputs.liquidAllocation !== undefined ? inputs.liquidAllocation : 20) / 100, PERCENT_FMT);
+
+    tfSheet.getRow(3).height = 10;
+    tfSheet.getRow(4).height = 10;
+
+    tfSheet.getRow(5).height = 28;
+    const tfHeaders = [
+      'SWP Year (Age)', 'Month', '36-Mo Reserve Target',
+      'Opening Equity', 'Opening BAF', 'Opening Liquid',
+      'Eq → BAF Transfer', 'BAF → Liq Transfer', 'BAF Refill (from Eq)',
+      'Household Withdrawal', 'Additional Goal Exp',
+      `Equity Gain (${inputs.equityReturn ?? 12}%)`, `BAF Gain (${inputs.bafReturn ?? 10}%)`, `Liquid Gain (${inputs.liquidReturn ?? 5}%)`,
+      'Total Monthly Gain', 'Closing Equity', 'Closing BAF', 'Closing Liquid', 'Total Ending Corpus',
+    ];
+    tfHeaders.forEach((txt, idx) => {
+      const cell = tfSheet.getRow(5).getCell(idx + 1);
+      cell.value = txt;
+      cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: 'FF000000' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx >= 11 ? COLOR_RET_HEADER : COLOR_LABEL_BG } };
+      cell.border = thinBorder;
+    });
+
+    let tfRow = 6;
+    retirementRows.forEach((yrRow) => {
+      (yrRow.months || []).forEach((m) => {
+        tfSheet.getRow(tfRow).height = 19;
+        const isFirstMonthEver = tfRow === 6;
+
+        const cA = tfSheet.getCell(`A${tfRow}`);
+        cA.value = `Yr ${yrRow.yearNumber} (${yrRow.yearLabel || yrRow.calendarYear}) • Age ${yrRow.age}`;
+        cA.font = { name: FONT_NAME, size: 9.5, bold: true };
+        cA.alignment = { horizontal: 'left', vertical: 'middle' };
+        cA.border = thinBorder;
+
+        const cB = tfSheet.getCell(`B${tfRow}`);
+        cB.value = m.monthLabel ? `M${m.month} (${m.monthLabel})` : `Month ${m.month}`;
+        cB.font = { name: FONT_NAME, size: 9.5 };
+        cB.alignment = { horizontal: 'center', vertical: 'middle' };
+        cB.border = thinBorder;
+
+        const setNum = (col, val, bold = false, colorArgb = null) => {
+          const cell = tfSheet.getCell(`${col}${tfRow}`);
+          cell.value = val;
+          cell.font = { name: FONT_NAME, size: 9.5, bold, ...(colorArgb ? { color: { argb: colorArgb } } : {}) };
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          cell.numFmt = CURRENCY_FMT;
+          cell.border = thinBorder;
+          return cell;
+        };
+
+        setNum('C', m.reserve36m);
+        setNum('D', isFirstMonthEver ? m.equityOpen : { formula: `P${tfRow - 1}`, result: m.equityOpen });
+        setNum('E', isFirstMonthEver ? m.bafOpen : { formula: `Q${tfRow - 1}`, result: m.bafOpen });
+        setNum('F', isFirstMonthEver ? m.liquidOpen : { formula: `R${tfRow - 1}`, result: m.liquidOpen });
+        setNum('G', m.transferEqToBaf);
+        setNum('H', m.transferBafToLiq);
+        setNum('I', m.bafRefilledFromEq || 0);
+        setNum('J', m.householdWithdrawal, false, 'FF991B1B');
+        setNum('K', m.additionalExpensePaid || 0, false, 'FF991B1B');
+        setNum('L', { formula: `MAX(0, D${tfRow}-G${tfRow})*($B$2/12)`, result: m.equityGain }, false, 'FF15803D');
+        setNum('M', { formula: `MAX(0, E${tfRow}+G${tfRow}-H${tfRow})*($D$2/12)`, result: m.bafGain }, false, 'FF15803D');
+        setNum('N', { formula: `MAX(0, F${tfRow}+H${tfRow}-J${tfRow}-K${tfRow})*($F$2/12)`, result: m.liquidGain }, false, 'FF15803D');
+        setNum('O', { formula: `L${tfRow}+M${tfRow}+N${tfRow}`, result: m.monthlyGain }, true, 'FF061C41');
+        setNum('P', { formula: `MAX(0, D${tfRow}-G${tfRow})+L${tfRow}`, result: m.equityClose });
+        setNum('Q', { formula: `MAX(0, E${tfRow}+G${tfRow}-H${tfRow})+M${tfRow}`, result: m.bafClose });
+        setNum('R', { formula: `MAX(0, F${tfRow}+H${tfRow}-J${tfRow}-K${tfRow})+N${tfRow}`, result: m.liquidClose });
+        setNum('S', { formula: `P${tfRow}+Q${tfRow}+R${tfRow}`, result: m.closingCorpus }, true, 'FF061C41');
+
+        tfRow += 1;
+      });
+    });
+  }
 
   return workbook;
 }

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   calculateFinancialPlan,
+  calculateSipThreeFundPlan,
   MONTH_NAMES_SHORT,
   MONTH_NAMES_FULL,
 } from './calculator.js';
@@ -290,9 +291,17 @@ export function generateFinancialProjectionPdf(rawInputs = {}) {
   const planningMode = rawInputs.planningMode || 'goal';
   const isSipMode = planningMode === 'sip';
   const currentAge = Math.max(18, Math.round(Number(rawInputs.currentAge) || 40));
-  const retirementAge = Math.max(currentAge + 1, Math.round(Number(rawInputs.retirementAge) || 60));
-  const sipPeriodYears = Math.max(1, Math.round(Number(rawInputs.sipPeriodYears) || 20));
-  const monthlySip = Math.max(0, Math.round(Number(rawInputs.monthlySip) || 10000));
+  const rawRetAge = (rawInputs.retirementAge !== undefined && rawInputs.retirementAge !== '')
+    ? Math.round(Number(rawInputs.retirementAge))
+    : 60;
+  const retirementAge = isSipMode ? Math.max(currentAge, rawRetAge) : Math.max(currentAge + 1, rawRetAge);
+  const rawSipYears = (rawInputs.sipPeriodYears !== undefined && rawInputs.sipPeriodYears !== '')
+    ? Math.round(Number(rawInputs.sipPeriodYears))
+    : 20;
+  const sipPeriodYears = isSipMode ? Math.max(0, rawSipYears) : Math.max(1, rawSipYears);
+  const monthlySip = (rawInputs.monthlySip !== undefined && rawInputs.monthlySip !== '')
+    ? Math.max(0, Math.round(Number(rawInputs.monthlySip) || 0))
+    : 10000;
   const lumpsum = Math.max(0, Math.round(Number(rawInputs.lumpsum) || 0));
   const startMonth = Math.max(1, Math.min(12, Math.round(Number(rawInputs.startMonth) || 11)));
   const startYear = Math.max(2000, Math.round(Number(rawInputs.startYear) || 2026));
@@ -364,8 +373,9 @@ export function generateFinancialProjectionPdf(rawInputs = {}) {
   const dateFormatted = `${now.getDate()} ${MONTH_NAMES_SHORT[now.getMonth()]} ${now.getFullYear()}`;
 
   // 2. Perform Calculations for each scenario rate
+  const useZeroAccDirectSwp = isSipMode && sipPeriodYears === 0 && retirementAge === currentAge;
   const scenarioPlans = scenarioRates.map((rate, idx) => {
-    const planNormal = calculateFinancialPlan({
+    const planInput = {
       monthlySip,
       sipPeriodYears,
       currentAge,
@@ -385,33 +395,22 @@ export function generateFinancialProjectionPdf(rawInputs = {}) {
       annualExpenses,
       retirementSustainabilityYears,
       planningMode,
-    });
+    };
+    const planNormal = useZeroAccDirectSwp
+      ? calculateSipThreeFundPlan(planInput)
+      : calculateFinancialPlan(planInput);
 
     let planStepUp = null;
     if (stepUpEnabled) {
-      planStepUp = calculateFinancialPlan({
-        monthlySip,
-        sipPeriodYears,
-        currentAge,
-        retirementAge,
-        lumpsum,
-        startMonth,
-        startYear,
-        expectedReturn: rate,
+      const stepInput = {
+        ...planInput,
         stepUpEnabled: true,
         stepUpType,
         stepUpValue,
-        futureExpensesEnabled,
-        futureExpenses,
-        futureExpenseReasons,
-        inflation,
-        swpReturn,
-        preRetirementInflation,
-        currentMonthlyExpense,
-        annualExpenses,
-        retirementSustainabilityYears,
-        planningMode,
-      });
+      };
+      planStepUp = useZeroAccDirectSwp
+        ? calculateSipThreeFundPlan(stepInput)
+        : calculateFinancialPlan(stepInput);
     }
 
     const activePlan = stepUpEnabled ? planStepUp : planNormal;

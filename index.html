@@ -298,11 +298,19 @@
                 <span class="sub-hint">When SWP Begins</span>
               </label>
               <div class="input-control-wrap">
-                <input type="number" id="sipRetirementAge" class="snazzy-input has-suffix" value="60" min="19" max="95"
+                <input type="number" id="sipRetirementAge" class="snazzy-input has-suffix" value="60" min="18" max="95"
                   step="1" />
                 <span class="input-symbol-suffix">Yrs Old</span>
               </div>
               <div class="input-help-line highlight" id="sipRetirementAgeBadge">20 yrs to retirement (Age 40 → 60)</div>
+            </div>
+
+            <!-- Quick Switch for Direct Lumpsum SWP (No SIP) in SIP-Based Mode -->
+            <div class="form-group-item full-col" id="directLumpsumSwpBar" style="display: none; margin-bottom: -4px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; background: var(--snazzy-surface-subtle); border: 1px solid var(--snazzy-border); border-radius: var(--radius-sm); padding: 8px 12px;">
+                <span style="font-size: 12px; color: var(--snazzy-text-muted); font-weight: 500;">Want to calculate SWP directly from Lumpsum without any SIP?</span>
+                <button type="button" id="directLumpsumSwpBtn" class="preset-chip" style="padding: 5px 11px; font-size: 11.5px;">⚡ Direct Lumpsum SWP (No SIP)</button>
+              </div>
             </div>
 
             <div class="form-group-item">
@@ -325,7 +333,7 @@
                 <span class="sub-hint" id="sipPeriodYearsSubHint">Years</span>
               </label>
               <div class="input-control-wrap">
-                <input type="number" id="sipPeriodYears" class="snazzy-input has-suffix" value="20" min="1" max="80"
+                <input type="number" id="sipPeriodYears" class="snazzy-input has-suffix" value="20" min="0" max="80"
                   step="1" />
                 <span class="input-symbol-suffix">Years</span>
               </div>
@@ -595,7 +603,7 @@
               <div class="input-help-line highlight">Annual escalation during retirement</div>
             </div>
 
-            <div class="form-group-item">
+            <div class="form-group-item" id="swpReturnGroup">
               <label for="swpReturn" class="form-label">
                 <span>SWP Return (% p.a.)</span>
                 <span class="sub-hint">Default 9%</span>
@@ -606,6 +614,172 @@
                 <span class="input-symbol-suffix">% p.a.</span>
               </div>
               <div class="input-help-line highlight">Post-retirement portfolio return</div>
+            </div>
+
+            <!-- SIP-Based Mode ONLY: Pre-SWP Expense, Withdrawal Start Date & Three-Fund Allocation -->
+            <div class="form-group-item full-col" id="sipThreeFundSection" style="display: none;">
+              <div class="three-fund-panel">
+                <div class="three-fund-panel-header">
+                  <span>💼 Lifestyle, Withdrawal Date &amp; Three-Fund SWP Setup</span>
+                  <span class="card-stage-pill pill-purple" style="font-size: 10px;">Equity → BAF → Liquid</span>
+                </div>
+
+                <div class="form-fields-grid" style="margin-bottom: 14px;">
+                  <div class="form-group-item">
+                    <label for="sipCurrentMonthlyExpense" class="form-label">
+                      <span>Current Monthly Expense</span>
+                      <span class="sub-hint">Today's Cost</span>
+                    </label>
+                    <div class="input-control-wrap">
+                      <span class="input-symbol-prefix">₹</span>
+                      <input type="number" id="sipCurrentMonthlyExpense" class="snazzy-input has-prefix" value="50000" min="0" step="5000" />
+                    </div>
+                    <div class="input-help-line" id="sipCurrentMonthlyExpenseWords">₹50,000 / mo today</div>
+                  </div>
+
+                  <div class="form-group-item">
+                    <label for="sipPreRetirementInflation" class="form-label">
+                      <span>Pre-SWP Inflation</span>
+                      <span class="sub-hint">Till SWP Begins</span>
+                    </label>
+                    <div class="input-control-wrap">
+                      <input type="number" id="sipPreRetirementInflation" class="snazzy-input has-suffix" value="8" min="0" max="25" step="0.25" />
+                      <span class="input-symbol-suffix">% p.a.</span>
+                    </div>
+                    <div class="input-help-line">Inflates expense before SWP starts</div>
+                  </div>
+
+                  <div class="form-group-item">
+                    <label for="swpStartMonth" class="form-label">
+                      <span>Withdrawal Start Month</span>
+                      <span class="sub-hint">SWP Starts</span>
+                    </label>
+                    <div class="input-control-wrap">
+                      <select id="swpStartMonth" class="snazzy-input" style="cursor: pointer;">
+                        <option value="1">January</option>
+                        <option value="2">February</option>
+                        <option value="3">March</option>
+                        <option value="4">April</option>
+                        <option value="5">May</option>
+                        <option value="6">June</option>
+                        <option value="7">July</option>
+                        <option value="8">August</option>
+                        <option value="9">September</option>
+                        <option value="10">October</option>
+                        <option value="11" selected>November</option>
+                        <option value="12">December</option>
+                      </select>
+                    </div>
+                    <div class="input-help-line" id="swpStartMonthHelp">SWP start calendar month</div>
+                  </div>
+
+                  <div class="form-group-item">
+                    <label for="swpStartYear" class="form-label">
+                      <span>Withdrawal Start Year</span>
+                      <span class="sub-hint">SWP Year</span>
+                    </label>
+                    <div class="input-control-wrap">
+                      <input type="number" id="swpStartYear" class="snazzy-input has-suffix" value="2046" min="2000" max="2120" step="1" />
+                      <span class="input-symbol-suffix">Year</span>
+                    </div>
+                    <div class="input-help-line highlight" id="swpStartDateHelp">SWP begins Nov 2046</div>
+                  </div>
+
+                  <div class="form-group-item full-col">
+                    <label for="sipSwpDurationYears" class="form-label">
+                      <span>SWP Projection Horizon</span>
+                      <span class="sub-hint">Withdrawal Years</span>
+                    </label>
+                    <div class="input-control-wrap">
+                      <input type="number" id="sipSwpDurationYears" class="snazzy-input has-suffix" value="20" min="1" max="60" step="1" />
+                      <span class="input-symbol-suffix">Years</span>
+                    </div>
+                    <div class="input-help-line" id="sipSwpDurationHelp">Simulates 20 years (240 months) of 3-fund SWP</div>
+                  </div>
+                </div>
+
+                <!-- 3-Fund Allocation Table -->
+                <div class="three-fund-alloc-header">
+                  <span>Three-Fund Retirement Allocation &amp; Returns</span>
+                  <span id="threeFundAllocTotalBadge" class="alloc-badge alloc-badge-valid">✓ Total: 100%</span>
+                </div>
+
+                <div class="three-fund-rows">
+                  <!-- Equity Fund -->
+                  <div class="three-fund-row">
+                    <div class="three-fund-name">
+                      <span class="fund-dot fund-dot-eq"></span>
+                      <div>
+                        <strong>Equity Fund</strong>
+                        <small id="eqInitialCorpusText">₹0</small>
+                      </div>
+                    </div>
+                    <div class="three-fund-inputs">
+                      <div class="input-control-wrap">
+                        <input type="number" id="eqAllocPercent" class="snazzy-input has-suffix" value="60" min="0" max="100" step="1" title="Equity Allocation %" />
+                        <span class="input-symbol-suffix">%</span>
+                      </div>
+                      <div class="input-control-wrap">
+                        <input type="number" id="eqReturnPercent" class="snazzy-input has-suffix" value="12" min="0" max="40" step="0.25" title="Equity Annual Return %" />
+                        <span class="input-symbol-suffix">% p.a.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Balanced Advantage Fund -->
+                  <div class="three-fund-row">
+                    <div class="three-fund-name">
+                      <span class="fund-dot fund-dot-baf"></span>
+                      <div>
+                        <strong>Balanced Advantage</strong>
+                        <small id="bafInitialCorpusText">₹0</small>
+                      </div>
+                    </div>
+                    <div class="three-fund-inputs">
+                      <div class="input-control-wrap">
+                        <input type="number" id="bafAllocPercent" class="snazzy-input has-suffix" value="20" min="0" max="100" step="1" title="Balanced Advantage Allocation %" />
+                        <span class="input-symbol-suffix">%</span>
+                      </div>
+                      <div class="input-control-wrap">
+                        <input type="number" id="bafReturnPercent" class="snazzy-input has-suffix" value="10" min="0" max="40" step="0.25" title="Balanced Advantage Annual Return %" />
+                        <span class="input-symbol-suffix">% p.a.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Liquid Fund -->
+                  <div class="three-fund-row">
+                    <div class="three-fund-name">
+                      <span class="fund-dot fund-dot-liq"></span>
+                      <div>
+                        <strong>Liquid Fund</strong>
+                        <small id="liqInitialCorpusText">₹0</small>
+                      </div>
+                    </div>
+                    <div class="three-fund-inputs">
+                      <div class="input-control-wrap">
+                        <input type="number" id="liqAllocPercent" class="snazzy-input has-suffix" value="20" min="0" max="100" step="1" title="Liquid Allocation %" />
+                        <span class="input-symbol-suffix">%</span>
+                      </div>
+                      <div class="input-control-wrap">
+                        <input type="number" id="liqReturnPercent" class="snazzy-input has-suffix" value="5" min="0" max="25" step="0.25" title="Liquid Annual Return %" />
+                        <span class="input-symbol-suffix">% p.a.</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3-Year Reserve Summary Box -->
+                <div class="three-fund-reserve-box">
+                  <div class="three-fund-reserve-top">
+                    <span>3-Year Liquidity Reserve Target (Next 36 Months)</span>
+                    <strong id="dispReserve36mVal">₹0</strong>
+                  </div>
+                  <div class="three-fund-reserve-note" id="dispReserveCoverageStatus">
+                    Client withdrawals &amp; milestone expenses pay exclusively from Liquid. Replenishes via BAF → Equity when Liquid drops below current month's outflow.
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="form-group-item full-col">
@@ -957,7 +1131,7 @@
 
           <div class="table-scroll-container">
             <table class="snazzy-report-table">
-              <thead>
+              <thead id="retTableHead">
                 <tr>
                   <th class="col-center" style="cursor: pointer;"
                     title="Click any year row to view 12 monthly SWP calculations">Retirement Year</th>

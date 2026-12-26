@@ -866,4 +866,720 @@ export function calculateRequiredMonthlySip({
   return Math.ceil(high);
 }
 
+/**
+ * Calculates the inflation-aware 3-year (36-month) liquidity reserve
+ * starting at a given global SWP month index (0-based).
+ * Accounts for post-SWP annual inflation across SWP year boundaries.
+ *
+ * @param {Object} params
+ * @param {number} params.swpStartAnnualExpense - Year 1 SWP annual household expense (inflated before SWP begins)
+ * @param {number} params.postSwpInflation - Post-SWP annual inflation rate as decimal (e.g. 0.06)
+ * @param {number} params.globalMonthIndex - 0-based month index from start of SWP
+ * @returns {number} Exact 36-month projected household expense sum
+ */
+export function calculateThreeYearReserve({
+  swpStartAnnualExpense = 0,
+  postSwpInflation = 0.06,
+  globalMonthIndex = 0,
+}) {
+  const baseAnnual = Math.max(0, Number(swpStartAnnualExpense) || 0);
+  const inf = Number(postSwpInflation) || 0;
+  const startMonthIdx = Math.max(0, Math.floor(Number(globalMonthIndex) || 0));
+
+  let reserve36m = 0;
+  for (let j = 0; j < 36; j++) {
+    const swpYearOffset = Math.floor((startMonthIdx + j) / 12);
+    const monthExp = (baseAnnual * Math.pow(1 + inf, swpYearOffset)) / 12;
+    reserve36m += monthExp;
+  }
+  return reserve36m;
+}
+
+/**
+ * Simulates one SWP year (12 months) for the Three-Fund SWP bucket system
+ * following the strict hierarchy: EQUITY -> BALANCED ADVANTAGE -> LIQUID -> CLIENT.
+ *
+ * Preserves the exact monthly compounding timing of simulateYearlySwp:
+ * 1. Check Liquid against current month's required outflow (household + any additional expense).
+ * 2. Threshold replenishment: ONLY if Liquid < current month's required outflow,
+ *    replenish Liquid back up to the 36-month inflation-aware reserve (+ additional expense if any)
+ *    via BAF -> Liquid, and if BAF is insufficient, Equity -> BAF -> Liquid.
+ * 3. Deduct household withdrawal and any additional expense EXCLUSIVELY from Liquid.
+ * 4. Apply each fund's independent monthly return (annualReturn / 12) to its remaining balance.
+ *    Funds transferred out earn zero return in the source fund for that month;
+ *    funds received earn return in the destination fund per the existing monthly convention.
+ */
+export function simulateThreeFundYearlySwp({
+  openingEquity = 0,
+  openingBaf = 0,
+  openingLiquid = 0,
+  swpStartAnnualExpense = 0,
+  swpYearNumber = 1,
+  postSwpInflation = 0.06,
+  equityReturn = 0.12,
+  bafReturn = 0.10,
+  liquidReturn = 0.05,
+  futureExpense = 0,
+  bafRefillTarget = 0,
+  startMonth = 1,
+  startYear = 2046,
+}) {
+  const rEqMonthly = (Number(equityReturn) || 0) / 12;
+  const rBafMonthly = (Number(bafReturn) || 0) / 12;
+  const rLiqMonthly = (Number(liquidReturn) || 0) / 12;
+  const inf = Number(postSwpInflation) || 0;
+  const annualExpense = Math.max(0, Number(swpStartAnnualExpense) || 0) * Math.pow(1 + inf, Math.max(0, swpYearNumber - 1));
+  const targetMonthlyWithdrawal = annualExpense / 12;
+  const addlYearExpense = Math.max(0, Number(futureExpense) || 0);
+  const refillTarget = Math.max(0, Number(bafRefillTarget) || 0);
+
+  let eq = Math.max(0, Number(openingEquity) || 0);
+  let baf = Math.max(0, Number(openingBaf) || 0);
+  let liq = Math.max(0, Number(openingLiquid) || 0);
+
+  const months = [];
+  let totalAnnualGain = 0;
+  let totalEquityGain = 0;
+  let totalBafGain = 0;
+  let totalLiquidGain = 0;
+  let totalAnnualWithdrawal = 0;
+  let totalHouseholdWithdrawal = 0;
+  let totalAdditionalPaid = 0;
+  let totalEqToBaf = 0;
+  let totalBafToLiq = 0;
+  let totalBafRefilledFromEq = 0;
+  let replenishmentCount = 0;
+  let isDepletedInYear = false;
+  let depletionMonth = null;
+
+  const startMo = Math.max(1, Math.min(12, Number(startMonth) || 1));
+  const startYr = Number(startYear) || 2046;
+
+  for (let m = 1; m <= 12; m++) {
+    const globalMonthIndex = ((Math.max(1, swpYearNumber) - 1) * 12) + (m - 1);
+    const eqOpen = eq;
+    const bafOpen = baf;
+    const liqOpen = liq;
+    const totalOpen = eqOpen + bafOpen + liqOpen;
+
+    const addlExp = (m === 1) ? addlYearExpense : 0;
+    const totalClientNeed = targetMonthlyWithdrawal + addlExp;
+    const reserve36m = calculateThreeYearReserve({
+      swpStartAnnualExpense,
+      postSwpInflation: inf,
+      globalMonthIndex,
+    });
+
+    let transferEqToBaf = 0;
+    let transferBafToLiq = 0;
+    let bafRefilledFromEq = 0;
+    let replenishmentTriggered = false;
+
+    // Threshold-only check: replenish Liquid ONLY when Liquid falls below current month's required outflow
+    if (liq < totalClientNeed && (baf > 0 || eq > 0)) {
+      replenishmentTriggered = true;
+      replenishmentCount += 1;
+      const targetLiquidBalance = reserve36m + addlExp;
+      const shortfall = Math.max(0, targetLiquidBalance - liq);
+
+      // Step 1 & 2: Check Balanced Advantage and transfer available money to Liquid
+      const bafDirect = Math.min(baf, shortfall);
+      baf -= bafDirect;
+      liq += bafDirect;
+      transferBafToLiq += bafDirect;
+      const remainingNeeded = shortfall - bafDirect;
+
+      // Step 3 & 4: If Balanced Advantage is insufficient, transfer Equity -> Balanced Advantage -> Liquid
+      if (remainingNeeded > 0 && eq > 0) {
+        const eqOut = Math.min(eq, remainingNeeded);
+        eq -= eqOut;
+        baf += eqOut;
+        transferEqToBaf += eqOut;
+
+        const bafOut2 = Math.min(baf, remainingNeeded);
+        baf -= bafOut2;
+        liq += bafOut2;
+        transferBafToLiq += bafOut2;
+      }
+
+      // Step 4b: If BAF becomes zero after transferring funds into Liquid,
+      // refill BAF from Equity up to BAF's initial share of the original corpus (e.g. 20%)
+      if (baf <= 1e-6 && eq > 0 && refillTarget > 0) {
+        bafRefilledFromEq = Math.min(eq, refillTarget);
+        eq -= bafRefilledFromEq;
+        baf += bafRefilledFromEq;
+        transferEqToBaf += bafRefilledFromEq;
+      }
+    }
+
+    // Step 5: Deduct additional expense & monthly household withdrawal exclusively from Liquid
+    let actualAddlPaid = 0;
+    let actualHhPaid = 0;
+    let liqRemaining = 0;
+
+    if (liq >= totalClientNeed) {
+      actualAddlPaid = addlExp;
+      actualHhPaid = targetMonthlyWithdrawal;
+      liqRemaining = liq - totalClientNeed;
+    } else {
+      isDepletedInYear = true;
+      if (depletionMonth === null) depletionMonth = m;
+      actualAddlPaid = Math.min(liq, addlExp);
+      const liqAfterAddl = liq - actualAddlPaid;
+      actualHhPaid = Math.min(liqAfterAddl, targetMonthlyWithdrawal);
+      liqRemaining = 0;
+    }
+
+    const actualTotalWithdrawal = actualAddlPaid + actualHhPaid;
+
+    // Step 6: Calculate independent monthly returns on remaining balances after transfers & withdrawals
+    const eqGain = eq > 0 ? eq * rEqMonthly : 0;
+    const bafGain = baf > 0 ? baf * rBafMonthly : 0;
+    const liqGain = liqRemaining > 0 ? liqRemaining * rLiqMonthly : 0;
+    const monthGain = eqGain + bafGain + liqGain;
+
+    const eqClose = eq + eqGain;
+    const bafClose = baf + bafGain;
+    const liqClose = liqRemaining + liqGain;
+    const totalClose = eqClose + bafClose + liqClose;
+
+    eq = eqClose;
+    baf = bafClose;
+    liq = liqClose;
+
+    totalEquityGain += eqGain;
+    totalBafGain += bafGain;
+    totalLiquidGain += liqGain;
+    totalAnnualGain += monthGain;
+    totalHouseholdWithdrawal += actualHhPaid;
+    totalAdditionalPaid += actualAddlPaid;
+    totalAnnualWithdrawal += actualTotalWithdrawal;
+    totalEqToBaf += transferEqToBaf;
+    totalBafToLiq += transferBafToLiq;
+    totalBafRefilledFromEq += bafRefilledFromEq;
+
+    const monthOffset = (startMo - 1) + (m - 1);
+    const calYear = startYr + Math.floor(monthOffset / 12);
+    const calMonth = (monthOffset % 12) + 1;
+    const monthName = MONTH_NAMES_SHORT[calMonth - 1];
+    const monthFullName = MONTH_NAMES_FULL[calMonth - 1];
+    const monthLabel = `${monthName} ${calYear}`;
+
+    months.push({
+      month: m,
+      monthName,
+      monthFullName,
+      monthLabel,
+      calendarYear: calYear,
+      calendarMonth: calMonth,
+      openingCorpus: totalOpen,
+      equityOpen: eqOpen,
+      bafOpen,
+      liquidOpen: liqOpen,
+      reserve36m,
+      replenishmentTriggered,
+      transferEqToBaf,
+      transferBafToLiq,
+      bafRefilledFromEq,
+      householdWithdrawal: actualHhPaid,
+      additionalExpensePaid: actualAddlPaid,
+      monthlyWithdrawal: actualTotalWithdrawal,
+      remainingAfterWithdrawal: eq + baf + liqRemaining,
+      equityGain: eqGain,
+      bafGain,
+      liquidGain: liqGain,
+      monthlyGain: monthGain,
+      equityClose: eqClose,
+      bafClose,
+      liquidClose: liqClose,
+      closingCorpus: totalClose,
+    });
+  }
+
+  return {
+    openingCorpus: openingEquity + openingBaf + openingLiquid,
+    openingEquity,
+    openingBaf,
+    openingLiquid,
+    futureExpense: addlYearExpense,
+    netOpeningCorpus: Math.max(0, (openingEquity + openingBaf + openingLiquid) - addlYearExpense),
+    annualHouseholdExpense: annualExpense,
+    months,
+    totalAnnualGain,
+    totalEquityGain,
+    totalBafGain,
+    totalLiquidGain,
+    totalHouseholdWithdrawal,
+    totalAdditionalPaid,
+    totalAnnualWithdrawal,
+    totalEqToBaf,
+    totalBafToLiq,
+    totalBafRefilledFromEq,
+    replenishmentCount,
+    endEquity: eq,
+    endBaf: baf,
+    endLiquid: liq,
+    endCorpus: eq + baf + liq,
+    isDepletedInYear,
+    depletionMonth,
+  };
+}
+
+/**
+ * Runs the existing SIP accumulation calculation unchanged and feeds its retirement corpus
+ * into the Three-Fund SWP bucket engine (SIP-Based Planning ONLY).
+ *
+ * Goal-Based Planning does NOT use this function and remains 100% untouched.
+ */
+export function calculateSipThreeFundPlan(inputs = {}) {
+  const curAge = Math.max(1, Math.round(Number(inputs.currentAge) || 40));
+  const rawRetAge = (inputs.retirementAge !== undefined && inputs.retirementAge !== null && inputs.retirementAge !== '' && !isNaN(Number(inputs.retirementAge)))
+    ? Math.max(curAge, Math.round(Number(inputs.retirementAge)))
+    : curAge + Math.max(0, Math.round(Number(inputs.sipPeriodYears) || 0));
+  const rawSipYears = (inputs.sipPeriodYears !== undefined && inputs.sipPeriodYears !== null && inputs.sipPeriodYears !== '' && !isNaN(Number(inputs.sipPeriodYears)))
+    ? Math.max(0, Math.round(Number(inputs.sipPeriodYears)))
+    : 20;
+  const horizon = Math.max(0, rawRetAge - curAge);
+  const rawMonthlySip = Math.max(0, Number(inputs.monthlySip) || 0);
+  const isImmediateDirectSwp = (horizon === 0 && rawSipYears === 0);
+
+  let basePlan;
+  if (isImmediateDirectSwp) {
+    // Immediate Direct SWP from Lumpsum (0 years of SIP accumulation)
+    const startYr = (inputs.startYear !== undefined && inputs.startYear !== null && inputs.startYear !== '' && !isNaN(Number(inputs.startYear)))
+      ? Math.max(1900, Math.min(2100, Math.round(Number(inputs.startYear))))
+      : new Date().getFullYear();
+    const startMo = (inputs.startMonth !== undefined && inputs.startMonth !== null && inputs.startMonth !== '' && !isNaN(Number(inputs.startMonth)))
+      ? Math.max(1, Math.min(12, Math.round(Number(inputs.startMonth))))
+      : 11;
+    const initialLump = Math.max(0, Number(inputs.lumpsum) || 0);
+    const rAccPercent = (inputs.expectedReturn !== undefined && inputs.expectedReturn !== null && inputs.expectedReturn !== '' && !isNaN(Number(inputs.expectedReturn)))
+      ? Number(inputs.expectedReturn)
+      : 12;
+    const infPercent = (inputs.inflation !== undefined && inputs.inflation !== null && inputs.inflation !== '' && !isNaN(Number(inputs.inflation)))
+      ? Number(inputs.inflation)
+      : 6;
+    const preInfPercent = (inputs.preRetirementInflation !== undefined && inputs.preRetirementInflation !== null && inputs.preRetirementInflation !== '' && !isNaN(Number(inputs.preRetirementInflation)))
+      ? Number(inputs.preRetirementInflation)
+      : 8;
+    const projYears = Math.max(1, Math.min(100, Math.round(Number(inputs.retirementSustainabilityYears !== null && inputs.retirementSustainabilityYears !== undefined && inputs.retirementSustainabilityYears !== '' ? inputs.retirementSustainabilityYears : inputs.projectionYears) || 20)));
+    const curMoExp = Math.max(0, Number(inputs.currentMonthlyExpense) || 50000);
+    const initialExpenses = Math.max(0, Number(inputs.annualExpenses) || (curMoExp * 12));
+
+    basePlan = {
+      inputs: {
+        monthlySip: 0,
+        sipPeriodYears: 0,
+        retirementAge: curAge,
+        lumpsum: initialLump,
+        expectedReturn: rAccPercent,
+        swpReturn: Number(inputs.swpReturn) || 9,
+        inflation: infPercent,
+        preRetirementInflation: preInfPercent,
+        annualExpenses: initialExpenses,
+        annualExpensesToday: curMoExp * 12,
+        currentAge: curAge,
+        projectionYears: projYears,
+        retirementSustainabilityYears: projYears,
+        startYear: startYr,
+        startMonth: startMo,
+        stepUpEnabled: false,
+        stepUpType: 'percent',
+        stepUpValue: 0,
+        futureExpensesEnabled: Boolean(inputs.futureExpensesEnabled),
+        futureExpenses: inputs.futureExpensesEnabled ? (inputs.futureExpenses || {}) : {},
+        futureExpenseStartYear: inputs.futureExpenseStartYear,
+        futureExpenseEndYear: inputs.futureExpenseEndYear,
+        planningMode: 'sip',
+        currentMonthlyExpense: curMoExp,
+        requiredRetirementCorpus: null,
+        requiredMonthlySip: null,
+      },
+      summary: {
+        startYear: startYr,
+        startMonth: startMo,
+        startYearPeriod: `${MONTH_NAMES_SHORT[startMo - 1]} ${startYr}`,
+        sipActiveYears: 0,
+        totalAccYears: 0,
+        growthPauseYears: 0,
+        retirementStartAge: curAge,
+        retirementAge: curAge,
+        stepUpEnabled: false,
+        stepUpType: 'percent',
+        stepUpValue: 0,
+        futureExpensesEnabled: Boolean(inputs.futureExpensesEnabled),
+        totalFutureExpenses: 0,
+        hasAnyCorpusError: false,
+        corpusErrorYears: [],
+        totalSipInvested: 0,
+        initialLumpsum: initialLump,
+        totalInvested: initialLump,
+        finalAccumulationCorpus: initialLump,
+        annualExpensesToday: curMoExp * 12,
+        currentMonthlyExpense: curMoExp,
+        initialAnnualExpense: initialExpenses,
+        initialMonthlyExpense: initialExpenses / 12,
+        expectedReturn: rAccPercent,
+        swpReturn: Number(inputs.swpReturn) || 9,
+        preRetirementInflation: preInfPercent,
+        inflationRate: infPercent,
+        sustainabilityYears: projYears,
+        retirementSustainabilityYears: projYears,
+        exhaustionAge: null,
+        exhaustionYear: null,
+        isExhaustedEver: false,
+        sustainabilityText: '',
+        initialWithdrawalRate: 0,
+        planningMode: 'sip',
+        requiredRetirementCorpus: null,
+        requiredMonthlySip: null,
+        lumpsumFutureValue: initialLump,
+        isGoalMet: true,
+        surplusOrShortfall: 0,
+      },
+      accumulationRows: [],
+      retirementRows: [],
+    };
+  } else if (rawSipYears === 0 || rawMonthlySip === 0) {
+    // 0 SIP, but horizon > 0 (Pure Lumpsum compounding without SIP contributions)
+    basePlan = calculateFinancialPlan({
+      ...inputs,
+      monthlySip: 0,
+      sipPeriodYears: horizon,
+      planningMode: 'sip',
+    });
+    basePlan.inputs.sipPeriodYears = 0;
+    basePlan.summary.sipActiveYears = 0;
+    basePlan.summary.growthPauseYears = basePlan.summary.totalAccYears;
+    basePlan.accumulationRows = basePlan.accumulationRows.map((row) => ({
+      ...row,
+      monthlySip: 0,
+      annualSip: 0,
+      isSipActive: false,
+    }));
+  } else {
+    // 1. Run the existing approved accumulation engine untouched
+    basePlan = calculateFinancialPlan({
+      ...inputs,
+      planningMode: 'sip',
+    });
+  }
+
+  const startYr = basePlan.inputs.startYear;
+  const startMo = basePlan.inputs.startMonth;
+  const totalAccYears = basePlan.summary.totalAccYears;
+  const rAcc = basePlan.inputs.expectedReturn / 100;
+  const inf = basePlan.inputs.inflation / 100;
+  const preInf = basePlan.inputs.preRetirementInflation / 100;
+  const projYears = basePlan.inputs.retirementSustainabilityYears;
+
+  const accEndYear = startYr + totalAccYears;
+  const accEndMonth = startMo;
+
+  // Withdrawal Start Date (separate from SIP end)
+  const rawSwpMo = (inputs.swpStartMonth !== undefined && inputs.swpStartMonth !== null && !isNaN(Number(inputs.swpStartMonth)))
+    ? Math.max(1, Math.min(12, Math.round(Number(inputs.swpStartMonth))))
+    : accEndMonth;
+  const rawSwpYr = (inputs.swpStartYear !== undefined && inputs.swpStartYear !== null && !isNaN(Number(inputs.swpStartYear)))
+    ? Math.round(Number(inputs.swpStartYear))
+    : accEndYear;
+
+  const rawGapMonths = ((rawSwpYr - accEndYear) * 12) + (rawSwpMo - accEndMonth);
+  const hasSwpDateBeforeAccEnd = rawGapMonths < 0;
+  const defermentGapMonths = Math.max(0, rawGapMonths);
+
+  const swpStartMonth = hasSwpDateBeforeAccEnd ? accEndMonth : rawSwpMo;
+  const swpStartYear = hasSwpDateBeforeAccEnd ? accEndYear : rawSwpYr;
+  const monthsFromPlanStartToSwp = (totalAccYears * 12) + defermentGapMonths;
+  const yearsBeforeSwp = monthsFromPlanStartToSwp / 12;
+
+  // Compound corpus during any deferment gap months between accumulation end and SWP start date
+  const baseFinalCorpus = basePlan.summary.finalAccumulationCorpus;
+  const corpusAtSwpStart = defermentGapMonths > 0
+    ? baseFinalCorpus * Math.pow(1 + (rAcc / 12), defermentGapMonths)
+    : baseFinalCorpus;
+
+  // Pre-SWP Inflated Household Expense at SWP Start Date
+  const curMoExp = Math.max(0, Number(inputs.currentMonthlyExpense) || basePlan.inputs.currentMonthlyExpense || 0);
+  const derivedSwpStartMonthlyExp = Math.round(curMoExp * Math.pow(1 + preInf, yearsBeforeSwp));
+  const swpStartAnnualExpense = (inputs.useManualAnnualExpense && inputs.annualExpenses >= 0)
+    ? Number(inputs.annualExpenses)
+    : (derivedSwpStartMonthlyExp * 12);
+
+  // User-defined 3-fund percentages & return rates (Defaults: Eq 60%@12%, BAF 20%@10%, Liq 20%@5%)
+  const eqAllocRaw = (inputs.equityAllocation !== undefined && inputs.equityAllocation !== null && inputs.equityAllocation !== '' && !isNaN(Number(inputs.equityAllocation)))
+    ? Math.max(0, Number(inputs.equityAllocation))
+    : 60;
+  const bafAllocRaw = (inputs.bafAllocation !== undefined && inputs.bafAllocation !== null && inputs.bafAllocation !== '' && !isNaN(Number(inputs.bafAllocation)))
+    ? Math.max(0, Number(inputs.bafAllocation))
+    : 20;
+  const liqAllocRaw = (inputs.liquidAllocation !== undefined && inputs.liquidAllocation !== null && inputs.liquidAllocation !== '' && !isNaN(Number(inputs.liquidAllocation)))
+    ? Math.max(0, Number(inputs.liquidAllocation))
+    : 20;
+
+  const allocTotalRaw = eqAllocRaw + bafAllocRaw + liqAllocRaw;
+  const isAllocationValid = Math.abs(allocTotalRaw - 100) < 0.01;
+  const allocNormDivisor = allocTotalRaw > 0 ? allocTotalRaw : 100;
+
+  const eqWeight = allocTotalRaw > 0 ? (eqAllocRaw / allocNormDivisor) : 0.6;
+  const bafWeight = allocTotalRaw > 0 ? (bafAllocRaw / allocNormDivisor) : 0.2;
+  const liqWeight = allocTotalRaw > 0 ? (liqAllocRaw / allocNormDivisor) : 0.2;
+
+  const eqReturnPct = (inputs.equityReturn !== undefined && inputs.equityReturn !== null && inputs.equityReturn !== '' && !isNaN(Number(inputs.equityReturn)))
+    ? Number(inputs.equityReturn)
+    : 12;
+  const bafReturnPct = (inputs.bafReturn !== undefined && inputs.bafReturn !== null && inputs.bafReturn !== '' && !isNaN(Number(inputs.bafReturn)))
+    ? Number(inputs.bafReturn)
+    : 10;
+  const liqReturnPct = (inputs.liquidReturn !== undefined && inputs.liquidReturn !== null && inputs.liquidReturn !== '' && !isNaN(Number(inputs.liquidReturn)))
+    ? Number(inputs.liquidReturn)
+    : 5;
+
+  const weightedSwpReturnPct = (eqWeight * eqReturnPct) + (bafWeight * bafReturnPct) + (liqWeight * liqReturnPct);
+
+  // Allocate corpus at SWP Start Date into Equity, Balanced Advantage, and Liquid
+  let curEq = corpusAtSwpStart * eqWeight;
+  let curBaf = corpusAtSwpStart * bafWeight;
+  let curLiq = corpusAtSwpStart * liqWeight;
+
+  const initialEquityCorpus = curEq;
+  const initialBafCorpus = curBaf;
+  const initialLiquidCorpus = curLiq;
+
+  const initialReserve36m = calculateThreeYearReserve({
+    swpStartAnnualExpense,
+    postSwpInflation: inf,
+    globalMonthIndex: 0,
+  });
+
+  const isFutureExpense = basePlan.inputs.futureExpensesEnabled;
+  const futureExpenses = basePlan.inputs.futureExpenses || {};
+  const futureExpenseReasons = inputs.futureExpenseReasons || {};
+
+  const swpStartAge = basePlan.summary.retirementStartAge + Math.floor(defermentGapMonths / 12);
+
+  const retirementRows = [];
+  let exhaustionAge = null;
+  let exhaustionYear = null;
+  let isExhausted = false;
+
+  for (let year = 1; year <= projYears; year++) {
+    const calendarYear = swpStartYear + year - 1;
+    const yearLabel = formatYearPeriod(swpStartMonth, year, swpStartYear);
+    const age = swpStartAge + year - 1;
+    const currentYearExpense = swpStartAnnualExpense * Math.pow(1 + inf, year - 1);
+
+    // Additional / future expense scheduled in this retirement year (funded exclusively through Liquid)
+    let futureExpense = 0;
+    let futureExpenseReason = '';
+    if (isFutureExpense && futureExpenses) {
+      const rawFe = (futureExpenses[calendarYear] !== undefined)
+        ? futureExpenses[calendarYear]
+        : futureExpenses[year];
+
+      if (typeof rawFe === 'object' && rawFe !== null) {
+        futureExpense = Math.max(0, Number(rawFe.amount) || 0);
+        futureExpenseReason = rawFe.reason || '';
+      } else if (rawFe !== undefined) {
+        futureExpense = Math.max(0, Number(rawFe) || 0);
+      }
+
+      if (!futureExpenseReason && futureExpenseReasons) {
+        futureExpenseReason = futureExpenseReasons[calendarYear] || futureExpenseReasons[year] || '';
+      }
+    }
+
+    const totalOpen = curEq + curBaf + curLiq;
+    let yearStatus = 'active';
+
+    if (isExhausted || totalOpen <= 0) {
+      yearStatus = 'exhausted';
+      const sim = simulateThreeFundYearlySwp({
+        openingEquity: 0,
+        openingBaf: 0,
+        openingLiquid: 0,
+        swpStartAnnualExpense,
+        swpYearNumber: year,
+        postSwpInflation: inf,
+        equityReturn: eqReturnPct / 100,
+        bafReturn: bafReturnPct / 100,
+        liquidReturn: liqReturnPct / 100,
+        futureExpense: 0,
+        startMonth: swpStartMonth,
+        startYear: calendarYear,
+      });
+
+      retirementRows.push({
+        yearNumber: year,
+        calendarYear,
+        yearLabel,
+        startMonth: swpStartMonth,
+        age,
+        beginningCorpus: 0,
+        equityOpen: 0,
+        bafOpen: 0,
+        liquidOpen: 0,
+        futureExpense: 0,
+        futureExpenseReason: '',
+        startingCorpusAfterFutureExpense: 0,
+        gain: 0,
+        equityGain: 0,
+        bafGain: 0,
+        liquidGain: 0,
+        inflationRate: inf,
+        householdExpense: currentYearExpense,
+        actualWithdrawal: 0,
+        totalEqToBaf: 0,
+        totalBafToLiq: 0,
+        replenishmentCount: 0,
+        endEquity: 0,
+        endBaf: 0,
+        endLiquid: 0,
+        endCorpus: 0,
+        isExhausted: true,
+        yearStatus,
+        months: sim.months,
+      });
+      curEq = 0;
+      curBaf = 0;
+      curLiq = 0;
+    } else {
+      const sim = simulateThreeFundYearlySwp({
+        openingEquity: curEq,
+        openingBaf: curBaf,
+        openingLiquid: curLiq,
+        swpStartAnnualExpense,
+        swpYearNumber: year,
+        postSwpInflation: inf,
+        equityReturn: eqReturnPct / 100,
+        bafReturn: bafReturnPct / 100,
+        liquidReturn: liqReturnPct / 100,
+        futureExpense,
+        bafRefillTarget: initialBafCorpus,
+        startMonth: swpStartMonth,
+        startYear: calendarYear,
+      });
+
+      if (sim.isDepletedInYear || sim.endCorpus <= 0) {
+        isExhausted = true;
+        exhaustionAge = age;
+        exhaustionYear = year;
+        yearStatus = 'depleted';
+      }
+
+      curEq = sim.endEquity;
+      curBaf = sim.endBaf;
+      curLiq = sim.endLiquid;
+
+      retirementRows.push({
+        yearNumber: year,
+        calendarYear,
+        yearLabel,
+        startMonth: swpStartMonth,
+        age,
+        beginningCorpus: totalOpen,
+        equityOpen: sim.openingEquity,
+        bafOpen: sim.openingBaf,
+        liquidOpen: sim.openingLiquid,
+        futureExpense,
+        futureExpenseReason,
+        startingCorpusAfterFutureExpense: sim.netOpeningCorpus,
+        gain: sim.totalAnnualGain,
+        equityGain: sim.totalEquityGain,
+        bafGain: sim.totalBafGain,
+        liquidGain: sim.totalLiquidGain,
+        inflationRate: inf,
+        householdExpense: currentYearExpense,
+        actualWithdrawal: sim.totalAnnualWithdrawal,
+        totalEqToBaf: sim.totalEqToBaf,
+        totalBafToLiq: sim.totalBafToLiq,
+        totalBafRefilledFromEq: sim.totalBafRefilledFromEq,
+        replenishmentCount: sim.replenishmentCount,
+        endEquity: sim.endEquity,
+        endBaf: sim.endBaf,
+        endLiquid: sim.endLiquid,
+        endCorpus: sim.endCorpus,
+        isExhausted,
+        yearStatus,
+        depletionMonth: sim.depletionMonth,
+        months: sim.months,
+      });
+    }
+  }
+
+  const totalAccFutureExpenses = basePlan.accumulationRows.reduce((sum, r) => sum + (r.futureExpense || 0), 0);
+  const totalRetFutureExpenses = retirementRows.reduce((sum, r) => sum + (r.futureExpense || 0), 0);
+  const totalFutureExpenses = totalAccFutureExpenses + totalRetFutureExpenses;
+
+  let sustainabilityText = '';
+  let sustainabilityYears = projYears;
+  if (exhaustionYear) {
+    sustainabilityYears = exhaustionYear;
+    sustainabilityText = `Three-Fund portfolio sustains for approximately ${exhaustionYear} years (exhausted at age ${exhaustionAge}).`;
+  } else {
+    sustainabilityText = `Three-Fund portfolio remains positive throughout the entire ${projYears}-year SWP period.`;
+  }
+
+  const initialWithdrawalRate = corpusAtSwpStart > 0
+    ? (swpStartAnnualExpense / corpusAtSwpStart) * 100
+    : 0;
+
+  return {
+    isThreeFundSwp: true,
+    inputs: {
+      ...basePlan.inputs,
+      annualExpenses: swpStartAnnualExpense,
+      currentMonthlyExpense: curMoExp,
+      swpReturn: Number(weightedSwpReturnPct.toFixed(2)),
+      swpStartMonth,
+      swpStartYear,
+      defermentGapMonths,
+      hasSwpDateBeforeAccEnd,
+      equityAllocation: eqAllocRaw,
+      bafAllocation: bafAllocRaw,
+      liquidAllocation: liqAllocRaw,
+      equityReturn: eqReturnPct,
+      bafReturn: bafReturnPct,
+      liquidReturn: liqReturnPct,
+      allocTotalRaw,
+      isAllocationValid,
+    },
+    summary: {
+      ...basePlan.summary,
+      swpStartMonth,
+      swpStartYear,
+      swpStartAge,
+      defermentGapMonths,
+      hasSwpDateBeforeAccEnd,
+      corpusAtSwpStart,
+      initialEquityCorpus,
+      initialBafCorpus,
+      initialLiquidCorpus,
+      initialReserve36m,
+      equityAllocation: eqAllocRaw,
+      bafAllocation: bafAllocRaw,
+      liquidAllocation: liqAllocRaw,
+      equityReturn: eqReturnPct,
+      bafReturn: bafReturnPct,
+      liquidReturn: liqReturnPct,
+      allocTotalRaw,
+      isAllocationValid,
+      weightedSwpReturn: Number(weightedSwpReturnPct.toFixed(2)),
+      swpReturn: Number(weightedSwpReturnPct.toFixed(2)),
+      initialAnnualExpense: swpStartAnnualExpense,
+      initialMonthlyExpense: swpStartAnnualExpense / 12,
+      totalFutureExpenses,
+      sustainabilityYears,
+      exhaustionAge,
+      exhaustionYear,
+      isExhaustedEver: isExhausted,
+      sustainabilityText,
+      initialWithdrawalRate,
+    },
+    accumulationRows: basePlan.accumulationRows,
+    retirementRows,
+  };
+}
+
+
 

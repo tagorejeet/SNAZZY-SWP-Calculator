@@ -1,5 +1,6 @@
 import {
   calculateFinancialPlan,
+  calculateSipThreeFundPlan,
   calculateRequiredRetirementCorpus,
   calculateRequiredMonthlySip,
   reverseEngineerRetirementGoal,
@@ -64,6 +65,8 @@ const sipCurrentAgeHelp = document.getElementById('sipCurrentAgeHelp');
 const sipRetirementAgeGroup = document.getElementById('sipRetirementAgeGroup');
 const sipRetirementAgeEl = document.getElementById('sipRetirementAge');
 const sipRetirementAgeBadge = document.getElementById('sipRetirementAgeBadge');
+const directLumpsumSwpBar = document.getElementById('directLumpsumSwpBar');
+const directLumpsumSwpBtn = document.getElementById('directLumpsumSwpBtn');
 const monthlySipEl = document.getElementById('monthlySip');
 const monthlySipLabelText = document.getElementById('monthlySipLabelText');
 const sipModeBadge = document.getElementById('sipModeBadge');
@@ -86,7 +89,33 @@ const annualExpensesSubHint = document.getElementById('annualExpensesSubHint');
 const annualExpensesWords = document.getElementById('annualExpensesWords');
 const inflationEl = document.getElementById('inflation');
 const swpReturnEl = document.getElementById('swpReturn');
+const swpReturnGroup = document.getElementById('swpReturnGroup');
 const projectionYearsEl = document.getElementById('projectionYears');
+
+// Card 3: SIP-Based Three-Fund SWP & Withdrawal Date Elements
+const sipThreeFundSection = document.getElementById('sipThreeFundSection');
+const sipCurrentMonthlyExpenseEl = document.getElementById('sipCurrentMonthlyExpense');
+const sipCurrentMonthlyExpenseWords = document.getElementById('sipCurrentMonthlyExpenseWords');
+const sipPreRetirementInflationEl = document.getElementById('sipPreRetirementInflation');
+const swpStartMonthEl = document.getElementById('swpStartMonth');
+const swpStartYearEl = document.getElementById('swpStartYear');
+const swpStartMonthHelp = document.getElementById('swpStartMonthHelp');
+const swpStartDateHelp = document.getElementById('swpStartDateHelp');
+const sipSwpDurationYearsEl = document.getElementById('sipSwpDurationYears');
+const sipSwpDurationHelp = document.getElementById('sipSwpDurationHelp');
+const eqAllocPercentEl = document.getElementById('eqAllocPercent');
+const eqReturnPercentEl = document.getElementById('eqReturnPercent');
+const eqInitialCorpusText = document.getElementById('eqInitialCorpusText');
+const bafAllocPercentEl = document.getElementById('bafAllocPercent');
+const bafReturnPercentEl = document.getElementById('bafReturnPercent');
+const bafInitialCorpusText = document.getElementById('bafInitialCorpusText');
+const liqAllocPercentEl = document.getElementById('liqAllocPercent');
+const liqReturnPercentEl = document.getElementById('liqReturnPercent');
+const liqInitialCorpusText = document.getElementById('liqInitialCorpusText');
+const threeFundAllocTotalBadge = document.getElementById('threeFundAllocTotalBadge');
+const dispReserve36mVal = document.getElementById('dispReserve36mVal');
+const dispReserveCoverageStatus = document.getElementById('dispReserveCoverageStatus');
+const retTableHead = document.getElementById('retTableHead');
 
 // Card 3: Required Retirement Corpus Highlight Box
 const dispRequiredCorpus = document.getElementById('dispRequiredCorpus');
@@ -145,6 +174,8 @@ const futureExpensesMap = {};
 const futureExpenseReasonsMap = {};
 
 let isSyncingGoalFlow = false;
+let swpStartDateManuallyEdited = false;
+let sipManualAnnualExpOverride = false;
 
 // Action Buttons
 const calculateBtn = document.getElementById('calculateBtn');
@@ -257,7 +288,9 @@ function syncFutureExpenseYearOptions() {
   const retAge = parseNumberInput(retirementAgeEl ? retirementAgeEl.value : 60, 60);
   const isSip = currentPlanningMode === 'sip';
   const sipYears = parseNumberInput(sipPeriodYearsEl ? sipPeriodYearsEl.value : 20, 20);
-  const retSustainYears = parseNumberInput(retirementSustainabilityYearsEl ? retirementSustainabilityYearsEl.value : 20, 20);
+  const retSustainYears = isSip && sipSwpDurationYearsEl
+    ? Math.max(1, parseNumberInput(sipSwpDurationYearsEl.value, 20))
+    : parseNumberInput(retirementSustainabilityYearsEl ? retirementSustainabilityYearsEl.value : 20, 20);
 
   let maxFeYear = 0;
   if (futureExpensesMap) {
@@ -275,8 +308,11 @@ function syncFutureExpenseYearOptions() {
   const horizon = Math.max(1, retAge - curAge);
   const baseAccYears = isSip ? Math.max(sipYears, horizon) : horizon;
   const totalAccYears = baseAccYears;
-  const totalPlanYears = totalAccYears + retSustainYears;
-  const maxPlanYear = Math.max(startYr + totalPlanYears - 1, maxFeYear);
+  const accEndYr = startYr + totalAccYears;
+  const swpStartYr = (isSip && swpStartYearEl)
+    ? Math.max(accEndYr, parseNumberInput(swpStartYearEl.value, accEndYr))
+    : accEndYr;
+  const maxPlanYear = Math.max(swpStartYr + retSustainYears - 1, maxFeYear);
 
   const prevStartVal = Number(feStartYearEl.value) || (startYr + 1);
   const prevEndVal = Number(feEndYearEl.value) || Math.min(startYr + 4, maxPlanYear);
@@ -288,10 +324,10 @@ function syncFutureExpenseYearOptions() {
     const yearIdx = y - startYr + 1;
     const yearPeriodLabel = formatYearPeriod(startMo, yearIdx, startYr);
     const age = curAge + (y - startYr);
-    const isRetirement = y >= (startYr + totalAccYears);
+    const isRetirement = y >= swpStartYr;
     const phaseLabel = isRetirement
-      ? `Retirement Yr ${y - (startYr + totalAccYears) + 1}`
-      : `SIP Yr ${yearIdx}`;
+      ? `Retirement Yr ${y - swpStartYr + 1}`
+      : (y >= accEndYr ? `Deferred Growth Yr` : `SIP Yr ${yearIdx}`);
     const labelText = startMo !== 1
       ? `${yearPeriodLabel} (Age ${age} • ${phaseLabel})`
       : `${y} (Age ${age} • ${phaseLabel})`;
@@ -330,6 +366,10 @@ function renderFutureExpenseYearInputs() {
   const sipYears = parseNumberInput(sipPeriodYearsEl ? sipPeriodYearsEl.value : 20, 20);
   const horizon = Math.max(1, retAge - curAge);
   const totalAccYears = isSip ? Math.max(sipYears, horizon) : horizon;
+  const accEndYr = startYr + totalAccYears;
+  const swpStartYr = (isSip && swpStartYearEl)
+    ? Math.max(accEndYr, parseNumberInput(swpStartYearEl.value, accEndYr))
+    : accEndYr;
 
   let fromY = Number(feStartYearEl.value) || startYr;
   let toY = Number(feEndYearEl.value) || (startYr + 4);
@@ -344,10 +384,12 @@ function renderFutureExpenseYearInputs() {
     const yearIdx = y - startYr + 1;
     const yearPeriodLabel = formatYearPeriod(startMo, yearIdx, startYr);
     const age = curAge + (y - startYr);
-    const isRetirement = y >= (startYr + totalAccYears);
+    const isRetirement = y >= swpStartYr;
     const phaseBadge = isRetirement
-      ? `<span class="fe-phase-badge fe-phase-swp">Retirement (SWP Yr ${y - (startYr + totalAccYears) + 1})</span>`
-      : `<span class="fe-phase-badge fe-phase-sip">SIP Accumulation (Yr ${yearIdx})</span>`;
+      ? `<span class="fe-phase-badge fe-phase-swp">Retirement (SWP Yr ${y - swpStartYr + 1})</span>`
+      : (y >= accEndYr
+        ? `<span class="fe-phase-badge fe-phase-sip">Pre-SWP Deferment</span>`
+        : `<span class="fe-phase-badge fe-phase-sip">SIP Accumulation (Yr ${yearIdx})</span>`);
     const existingVal = futureExpensesMap[y] !== undefined && futureExpensesMap[y] > 0 ? futureExpensesMap[y] : '';
     const existingReason = futureExpenseReasonsMap[y] || '';
     html += `
@@ -514,12 +556,18 @@ function applyPlanningModeUI(mode) {
     retirementSwpCard.style.display = '';
     const card3StagePill = retirementSwpCard.querySelector('.card-stage-pill');
     if (card3StagePill) {
-      card3StagePill.textContent = isSip ? 'Stage 2: SWP' : (isReport ? 'Stage 2: SWP Assumptions' : 'Stage 2: Income');
+      card3StagePill.textContent = isSip ? 'Stage 2: 3-Fund SWP' : (isReport ? 'Stage 2: SWP Assumptions' : 'Stage 2: Income');
     }
     const card3TargetBadge = document.querySelector('.ret-corpus-target-badge');
     if (card3TargetBadge) {
       card3TargetBadge.textContent = (isSip || isReport) ? 'PROJECTED SWP SUSTAINABILITY' : 'REQUIRED RETIREMENT CORPUS';
     }
+  }
+  if (swpReturnGroup) {
+    swpReturnGroup.style.display = isSip ? 'none' : '';
+  }
+  if (sipThreeFundSection) {
+    sipThreeFundSection.style.display = isSip ? '' : 'none';
   }
   if (reportScenarioCard) {
     reportScenarioCard.style.display = isReport ? '' : 'none';
@@ -546,6 +594,9 @@ function applyPlanningModeUI(mode) {
   }
   if (sipRetirementAgeGroup) {
     sipRetirementAgeGroup.style.display = (isSip || isReport) ? '' : 'none';
+  }
+  if (directLumpsumSwpBar) {
+    directLumpsumSwpBar.style.display = isSip ? '' : 'none';
   }
   if (isSip || isReport) {
     if (sipCurrentAgeEl && currentAgeEl) {
@@ -778,15 +829,16 @@ function validateAgeInputs() {
   }
 
   const retAge = Number(retAgeStr);
-  if (isNaN(retAge) || retAge <= curAge) {
+  const invalidAgeCond = isSip ? (isNaN(retAge) || retAge < curAge) : (isNaN(retAge) || retAge <= curAge);
+  if (invalidAgeCond) {
     [retirementAgeEl, sipRetirementAgeEl].forEach((el) => el && el.classList.add('has-error'));
     let msg = '';
     if (isNaN(retAge)) {
-      msg = `⚠️ Enter a valid retirement age (must be > current age ${curAge})`;
-    } else if (retAge === curAge) {
+      msg = `⚠️ Enter a valid retirement age (${isSip ? `>= ${curAge}` : `> ${curAge}`})`;
+    } else if (!isSip && retAge === curAge) {
       msg = `⚠️ Retirement age (${retAge}) cannot be equal to current age (${curAge}). Min retirement age is ${curAge + 1}.`;
     } else {
-      msg = `⚠️ Retirement age (${retAge}) cannot be less than current age (${curAge}). Min retirement age is ${curAge + 1}.`;
+      msg = `⚠️ Retirement age (${retAge}) cannot be less than current age (${curAge}). Min retirement age is ${isSip ? curAge : curAge + 1}.`;
     }
     if (retirementAgeBadge) {
       retirementAgeBadge.classList.add('has-error-text');
@@ -797,7 +849,7 @@ function validateAgeInputs() {
       sipRetirementAgeBadge.textContent = msg;
     }
     if (sipMonthsWords) {
-      sipMonthsWords.textContent = `⚠️ Retirement age must be greater than current age (min age ${curAge + 1})`;
+      sipMonthsWords.textContent = `⚠️ Retirement age must be ${isSip ? `at least ${curAge}` : `greater than current age (min age ${curAge + 1})`}`;
     }
     return { isValid: false, reason: 'retAgeTooLow', curAge, retAge, message: msg };
   }
@@ -819,14 +871,13 @@ function syncGoalRetirementParameters({ source = 'input' } = {}) {
     let horizon = retAge - curAge;
     const isSip = currentPlanningMode === 'sip';
 
-    // In SIP-Based Planning mode: retirement is calculated forward from SIP
-    // User directly specifies SIP amount, duration, current age, retirement age, lumpsum, return, and SWP parameters
+    // In SIP-Based Planning mode: retirement is calculated forward from SIP (or direct Lumpsum SWP if SIP = 0)
     if (currentPlanningMode === 'sip') {
-      const curSip = parseNumberInput(monthlySipEl ? monthlySipEl.value : 35000, 35000);
+      const curSip = parseNumberInput(monthlySipEl ? monthlySipEl.value : 0, 0);
       let sipYears = horizon;
       let effectiveRetAge = retAge;
 
-      if (source === 'sipAgeInput' || source === 'ageInput' || source === 'init') {
+      if (source === 'sipAgeInput' || source === 'ageInput' || source === 'init' || source === 'directLumpsumSwp') {
         sipYears = horizon;
         if (sipPeriodYearsEl) sipPeriodYearsEl.value = horizon;
       } else if (source === 'sipPeriodInput') {
@@ -838,30 +889,78 @@ function syncGoalRetirementParameters({ source = 'input' } = {}) {
           horizon = effectiveRetAge - curAge;
           sipYears = rawSip;
         } else {
-          sipYears = Math.max(1, rawSip);
+          sipYears = Math.max(0, rawSip);
         }
       } else {
         const rawSip = parseNumberInput(sipPeriodYearsEl ? sipPeriodYearsEl.value : horizon, horizon);
-        sipYears = Math.max(1, Math.min(horizon, rawSip));
+        sipYears = Math.max(0, Math.min(horizon, rawSip));
       }
 
       const pauseYears = Math.max(0, horizon - sipYears);
+      const isDirectSwpActive = (horizon === 0 && sipYears === 0) || (curSip === 0 && sipYears === 0);
+
+      if (directLumpsumSwpBtn) {
+        directLumpsumSwpBtn.classList.toggle('active', horizon === 0 && sipYears === 0 && curSip === 0);
+      }
 
       if (sipCurrentAgeHelp) {
         sipCurrentAgeHelp.textContent = `Current client age (${curAge} yrs old)`;
       }
       if (sipRetirementAgeBadge) {
-        sipRetirementAgeBadge.textContent = `${horizon} yrs to retirement (Age ${curAge} → ${effectiveRetAge})`;
+        sipRetirementAgeBadge.textContent = horizon === 0
+          ? `Immediate SWP at Age ${curAge} (Direct Lumpsum)`
+          : `${horizon} yrs to retirement (Age ${curAge} → ${effectiveRetAge})`;
       }
       if (monthlySipWords) {
-        monthlySipWords.textContent = `${formatINR(curSip)} / month (${formatCompactINR(curSip * 12)} / yr)`;
+        monthlySipWords.textContent = curSip > 0
+          ? `${formatINR(curSip)} / month (${formatCompactINR(curSip * 12)} / yr)`
+          : '₹0 / month (Direct Lumpsum — No SIP)';
       }
       if (sipMonthsWords) {
-        if (pauseYears > 0) {
+        if (horizon === 0 && sipYears === 0) {
+          sipMonthsWords.textContent = '0 accumulation years (Immediate Direct Lumpsum SWP)';
+        } else if (curSip === 0 || sipYears === 0) {
+          sipMonthsWords.textContent = `No SIP contributions (Pure Lumpsum growth for ${horizon} yrs to Age ${effectiveRetAge})`;
+        } else if (pauseYears > 0) {
           sipMonthsWords.textContent = `${sipYears * 12} monthly contributions (Age ${curAge} to ${curAge + sipYears}) • ${pauseYears} yrs compounding pause (no contributions) to Age ${effectiveRetAge}`;
         } else {
           sipMonthsWords.textContent = `${sipYears * 12} monthly contributions (${sipYears} years to Age ${effectiveRetAge})`;
         }
+      }
+
+      // Sync Withdrawal Start Date & Pre-SWP Inflated Expense in SIP Mode
+      const planStartYr = parseNumberInput(startYearEl ? startYearEl.value : 2026, 2026);
+      const planStartMo = parseNumberInput(startMonthEl ? startMonthEl.value : 11, 11);
+      const totalAccHorizon = Math.max(sipYears, effectiveRetAge - curAge);
+      const accEndYr = planStartYr + totalAccHorizon;
+      const accEndMo = planStartMo;
+
+      if (!swpStartDateManuallyEdited) {
+        if (swpStartMonthEl) swpStartMonthEl.value = String(accEndMo);
+        if (swpStartYearEl) swpStartYearEl.value = accEndYr;
+      } else {
+        const curSwpYr = parseNumberInput(swpStartYearEl ? swpStartYearEl.value : accEndYr, accEndYr);
+        const curSwpMo = parseNumberInput(swpStartMonthEl ? swpStartMonthEl.value : accEndMo, accEndMo);
+        if (((curSwpYr - accEndYr) * 12 + (curSwpMo - accEndMo)) < 0 && source !== 'swpDateInput') {
+          if (swpStartMonthEl) swpStartMonthEl.value = String(accEndMo);
+          if (swpStartYearEl) swpStartYearEl.value = accEndYr;
+        }
+      }
+
+      const effSwpMo = parseNumberInput(swpStartMonthEl ? swpStartMonthEl.value : accEndMo, accEndMo);
+      const effSwpYr = parseNumberInput(swpStartYearEl ? swpStartYearEl.value : accEndYr, accEndYr);
+      const rawGapMonths = ((effSwpYr - accEndYr) * 12) + (effSwpMo - accEndMo);
+      const totalMonthsToSwp = (totalAccHorizon * 12) + Math.max(0, rawGapMonths);
+      const sipMoExpToday = Math.max(0, parseNumberInput(sipCurrentMonthlyExpenseEl ? sipCurrentMonthlyExpenseEl.value : 50000, 50000));
+      const sipPreInf = parseNumberInput(sipPreRetirementInflationEl ? sipPreRetirementInflationEl.value : 8, 8);
+
+      if (sipCurrentMonthlyExpenseWords) {
+        sipCurrentMonthlyExpenseWords.textContent = `${formatINR(sipMoExpToday)} / mo (${formatCompactINR(sipMoExpToday * 12)} / yr today)`;
+      }
+
+      if (!sipManualAnnualExpOverride && annualExpensesEl) {
+        const inflatedMo = Math.round(sipMoExpToday * Math.pow(1 + (sipPreInf / 100), totalMonthsToSwp / 12));
+        annualExpensesEl.value = inflatedMo * 12;
       }
 
       updatePlanInternal({ sipPeriodYears: sipYears });
@@ -1069,21 +1168,29 @@ function readInputs() {
     ? parseNumberInput(sipCurrentAgeEl ? sipCurrentAgeEl.value : (currentAgeEl ? currentAgeEl.value : 40), 40)
     : parseNumberInput(currentAgeEl ? currentAgeEl.value : 40, 40);
 
-  const rawSipYears = sipPeriodYearsEl ? parseNumberInput(sipPeriodYearsEl.value, 20) : 20;
-  const sipYears = Math.max(1, rawSipYears);
+  const rawSipYears = sipPeriodYearsEl ? parseNumberInput(sipPeriodYearsEl.value, isSip ? 0 : 20) : 20;
+  const sipYears = isSip ? Math.max(0, rawSipYears) : Math.max(1, rawSipYears);
 
   const rawRetAge = isSip
     ? parseNumberInput(sipRetirementAgeEl ? sipRetirementAgeEl.value : (retirementAgeEl ? retirementAgeEl.value : 60), 60)
     : parseNumberInput(retirementAgeEl ? retirementAgeEl.value : 60, 60);
 
-  // In SIP mode: allow user to choose retirement age (e.g. 60) and SIP period (e.g. 15 yrs)
-  // If user entered a retirement age earlier than curAge + sipYears, retirement starts when SIP ends.
-  const retAge = Math.max(curAge + sipYears, Math.max(curAge + 1, rawRetAge));
+  // In SIP mode: allow retirementAge === currentAge (immediate SWP from lumpsum, 0 acc years)
+  const retAge = isSip
+    ? Math.max(curAge + sipYears, Math.max(curAge, rawRetAge))
+    : Math.max(curAge + sipYears, Math.max(curAge + 1, rawRetAge));
   const horizon = Math.max(sipYears, retAge - curAge);
-  const sustainYears = Math.max(1, parseNumberInput(retirementSustainabilityYearsEl ? retirementSustainabilityYearsEl.value : 20, 20));
+  const sustainYears = isSip && sipSwpDurationYearsEl
+    ? Math.max(1, parseNumberInput(sipSwpDurationYearsEl.value, 20))
+    : Math.max(1, parseNumberInput(retirementSustainabilityYearsEl ? retirementSustainabilityYearsEl.value : 20, 20));
 
-  return {
-    monthlySip: parseNumberInput(monthlySipEl ? monthlySipEl.value : 35000, 35000),
+  const startYr = startYearEl ? parseNumberInput(startYearEl.value, 2026) : 2026;
+  const startMo = startMonthEl ? parseNumberInput(startMonthEl.value, 11) : 11;
+
+  const baseInputs = {
+    monthlySip: isSip
+      ? parseNumberInput(monthlySipEl ? monthlySipEl.value : 0, 0)
+      : parseNumberInput(monthlySipEl ? monthlySipEl.value : 35000, 35000),
     sipPeriodYears: sipYears,
     lumpsum: parseNumberInput(lumpsumEl ? lumpsumEl.value : 0, 0),
     expectedReturn: (expectedReturnEl && expectedReturnEl.value.trim() !== '') ? parseNumberInput(expectedReturnEl.value, 12) : 12,
@@ -1097,8 +1204,8 @@ function readInputs() {
     swpReturn: (swpReturnEl && swpReturnEl.value.trim() !== '') ? parseNumberInput(swpReturnEl.value, 9) : 9,
     projectionYears: sustainYears,
     retirementSustainabilityYears: sustainYears,
-    startYear: startYearEl ? parseNumberInput(startYearEl.value, 2026) : 2026,
-    startMonth: startMonthEl ? parseNumberInput(startMonthEl.value, 11) : 11,
+    startYear: startYr,
+    startMonth: startMo,
     stepUpEnabled: stepUpCheckbox ? stepUpCheckbox.checked : false,
     stepUpType: currentStepUpMode,
     stepUpValue: parseNumberInput(stepUpValue ? stepUpValue.value : 0, 0),
@@ -1109,6 +1216,37 @@ function readInputs() {
     futureExpenseEndYear: feEndYearEl ? Number(feEndYearEl.value) : undefined,
     planningMode: currentPlanningMode,
   };
+
+  if (isSip) {
+    const sipMoExp = Math.max(0, parseNumberInput(sipCurrentMonthlyExpenseEl ? sipCurrentMonthlyExpenseEl.value : 50000, 50000));
+    const sipPreInf = (sipPreRetirementInflationEl && sipPreRetirementInflationEl.value.trim() !== '') ? parseNumberInput(sipPreRetirementInflationEl.value, 8) : 8;
+    const swpMo = swpStartMonthEl ? parseNumberInput(swpStartMonthEl.value, startMo) : startMo;
+    const swpYr = swpStartYearEl ? parseNumberInput(swpStartYearEl.value, startYr + horizon) : (startYr + horizon);
+    const eqAlloc = eqAllocPercentEl && eqAllocPercentEl.value.trim() !== '' ? parseNumberInput(eqAllocPercentEl.value, 60) : 60;
+    const bafAlloc = bafAllocPercentEl && bafAllocPercentEl.value.trim() !== '' ? parseNumberInput(bafAllocPercentEl.value, 20) : 20;
+    const liqAlloc = liqAllocPercentEl && liqAllocPercentEl.value.trim() !== '' ? parseNumberInput(liqAllocPercentEl.value, 20) : 20;
+    const eqRet = eqReturnPercentEl && eqReturnPercentEl.value.trim() !== '' ? parseNumberInput(eqReturnPercentEl.value, 12) : 12;
+    const bafRet = bafReturnPercentEl && bafReturnPercentEl.value.trim() !== '' ? parseNumberInput(bafReturnPercentEl.value, 10) : 10;
+    const liqRet = liqReturnPercentEl && liqReturnPercentEl.value.trim() !== '' ? parseNumberInput(liqReturnPercentEl.value, 5) : 5;
+
+    return {
+      ...baseInputs,
+      currentMonthlyExpense: sipMoExp,
+      annualExpensesToday: sipMoExp * 12,
+      preRetirementInflation: sipPreInf,
+      swpStartMonth: swpMo,
+      swpStartYear: swpYr,
+      equityAllocation: eqAlloc,
+      bafAllocation: bafAlloc,
+      liquidAllocation: liqAlloc,
+      equityReturn: eqRet,
+      bafReturn: bafRet,
+      liquidReturn: liqRet,
+      useManualAnnualExpense: sipManualAnnualExpOverride,
+    };
+  }
+
+  return baseInputs;
 }
 
 /**
@@ -1160,7 +1298,9 @@ function updateInputSubtexts(inputs) {
     retirementAgeBadge.textContent = `${horizon} yrs accumulation horizon (Age ${inputs.currentAge} to ${inputs.retirementAge})`;
   }
   if (sipRetirementAgeBadge) {
-    sipRetirementAgeBadge.textContent = `${horizon} yrs to retirement (Age ${inputs.currentAge} → ${inputs.retirementAge})`;
+    sipRetirementAgeBadge.textContent = horizon === 0
+      ? `Immediate SWP at Age ${inputs.currentAge} (Direct Lumpsum)`
+      : `${horizon} yrs to retirement (Age ${inputs.currentAge} → ${inputs.retirementAge})`;
   }
   if (sipCurrentAgeHelp) {
     sipCurrentAgeHelp.textContent = `Current client age (${inputs.currentAge} yrs old)`;
@@ -1184,12 +1324,20 @@ function updateInputSubtexts(inputs) {
   }
 
   const monthlyExpToday = Math.round(inputs.annualExpensesToday / 12);
-  const inflatedSubtext = (currentPlanningMode === 'goal' && monthlyExpToday > 0 && horizon > 0)
-    ? ` • Inflated from ${formatCompactINR(monthlyExpToday)}/mo today (${horizon} yrs @ ${inputs.preRetirementInflation}%)`
-    : '';
+  let inflatedSubtext = '';
+  if (currentPlanningMode === 'goal' && monthlyExpToday > 0 && horizon > 0) {
+    inflatedSubtext = ` • Inflated from ${formatCompactINR(monthlyExpToday)}/mo today (${horizon} yrs @ ${inputs.preRetirementInflation}%)`;
+  } else if (currentPlanningMode === 'sip' && monthlyExpToday > 0 && !inputs.useManualAnnualExpense) {
+    const swpMoName = MONTH_NAMES_SHORT[Math.max(0, Math.min(11, (inputs.swpStartMonth || 11) - 1))];
+    inflatedSubtext = ` • Inflated from ${formatCompactINR(monthlyExpToday)}/mo @ ${inputs.preRetirementInflation}% till ${swpMoName} ${inputs.swpStartYear || (inputs.startYear + horizon)}`;
+  }
 
   if (annualExpensesWords) {
     annualExpensesWords.textContent = `${formatINR(inputs.annualExpenses)} / yr (${formatINR(inputs.annualExpenses / 12)} / month)${inflatedSubtext}`;
+  }
+  if (annualExpensesSubHint && currentPlanningMode === 'sip') {
+    const swpMoName = MONTH_NAMES_SHORT[Math.max(0, Math.min(11, (inputs.swpStartMonth || 11) - 1))];
+    annualExpensesSubHint.textContent = `At SWP Start (${swpMoName} ${inputs.swpStartYear || (inputs.startYear + horizon)})`;
   }
 }
 
@@ -1212,11 +1360,10 @@ function updatePlanInternal(overrides = {}) {
     inputs.sipPeriodYears = overrides.sipPeriodYears;
   }
 
-  updateInputSubtexts(inputs);
-
-  currentPlan = calculateFinancialPlan(inputs);
-  const { summary, accumulationRows, retirementRows } = currentPlan;
   const isSip = currentPlanningMode === 'sip';
+  currentPlan = isSip ? calculateSipThreeFundPlan(inputs) : calculateFinancialPlan(inputs);
+  updateInputSubtexts(currentPlan.inputs);
+  const { summary, accumulationRows, retirementRows } = currentPlan;
   const totalWealthGain = Math.max(0, summary.finalAccumulationCorpus - summary.totalInvested);
   const gainMultiple = summary.totalInvested > 0
     ? (summary.finalAccumulationCorpus / summary.totalInvested).toFixed(1) + 'x'
@@ -1224,14 +1371,23 @@ function updatePlanInternal(overrides = {}) {
 
   // 1. Update Hero Roadmap Banner
   if (roadmapModeBadge) {
-    roadmapModeBadge.textContent = isSip
-      ? '📈 SIP WEALTH ACCUMULATION ROADMAP'
-      : '🎯 GOAL-BASED RETIREMENT ROADMAP';
+    if (isSip) {
+      roadmapModeBadge.textContent = summary.totalAccYears === 0
+        ? '💼 DIRECT LUMPSUM 3-FUND SWP ROADMAP'
+        : '📈 SIP WEALTH ACCUMULATION ROADMAP';
+    } else {
+      roadmapModeBadge.textContent = '🎯 GOAL-BASED RETIREMENT ROADMAP';
+    }
   }
   if (roadmapTimelineBadge) {
     if (isSip) {
-      const periodSpanText = formatPeriodSpan(inputs.startMonth || 11, inputs.startYear, summary.totalAccYears);
-      roadmapTimelineBadge.textContent = `${summary.totalAccYears} Years Growth (${periodSpanText})`;
+      if (summary.totalAccYears === 0) {
+        const swpSpanText = formatPeriodSpan(summary.swpStartMonth || 11, summary.swpStartYear || inputs.startYear, summary.retirementSustainabilityYears);
+        roadmapTimelineBadge.textContent = `Direct Lumpsum SWP • ${summary.retirementSustainabilityYears} Yrs (${swpSpanText})`;
+      } else {
+        const periodSpanText = formatPeriodSpan(inputs.startMonth || 11, inputs.startYear, summary.totalAccYears);
+        roadmapTimelineBadge.textContent = `${summary.totalAccYears} Years Growth (${periodSpanText})`;
+      }
     } else {
       const endRetAge = summary.retirementStartAge + summary.retirementSustainabilityYears;
       roadmapTimelineBadge.textContent = `Age ${inputs.currentAge} → Age ${summary.retirementStartAge} → Age ${endRetAge} (${summary.retirementSustainabilityYears} Yrs SWP)`;
@@ -1257,7 +1413,7 @@ function updatePlanInternal(overrides = {}) {
   }
   if (roadmapSipSub) {
     roadmapSipSub.textContent = isSip
-      ? `${formatCompactINR(inputs.monthlySip * 12)} / yr invested`
+      ? (inputs.monthlySip > 0 ? `${formatCompactINR(inputs.monthlySip * 12)} / yr invested` : 'Direct Lumpsum — No Monthly SIP')
       : `To retire at Age ${inputs.retirementAge}`;
   }
 
@@ -1310,13 +1466,14 @@ function updatePlanInternal(overrides = {}) {
       : (summary.isExhaustedEver ? `Depleted at Age ${summary.exhaustionAge}` : `Sustains to Age ${inputs.retirementAge + summary.retirementSustainabilityYears}`);
   }
 
-  // 2. Card 3 Box in SIP Mode
+  // 2. Card 3 Box & Three-Fund SWP Updates in SIP Mode
   if (isSip) {
+    const startCorpusAtSwp = summary.corpusAtSwpStart !== undefined ? summary.corpusAtSwpStart : summary.finalAccumulationCorpus;
     if (dispRequiredCorpus) {
-      dispRequiredCorpus.textContent = formatINR(summary.finalAccumulationCorpus);
+      dispRequiredCorpus.textContent = formatINR(startCorpusAtSwp);
     }
     if (dispRequiredCorpusWords) {
-      dispRequiredCorpusWords.textContent = `(${formatCompactINR(summary.finalAccumulationCorpus)})`;
+      dispRequiredCorpusWords.textContent = `(${formatCompactINR(startCorpusAtSwp)})`;
     }
     if (dispRequiredCorpusDurationBadge) {
       dispRequiredCorpusDurationBadge.textContent = summary.isExhaustedEver
@@ -1324,9 +1481,67 @@ function updatePlanInternal(overrides = {}) {
         : `${summary.retirementSustainabilityYears} Years SWP`;
     }
     if (dispRequiredCorpusDetailText) {
+      const deferNote = summary.defermentGapMonths > 0
+        ? ` (incl. ${summary.defermentGapMonths} mos deferred growth @ ${inputs.expectedReturn}%)`
+        : '';
       dispRequiredCorpusDetailText.textContent = summary.isExhaustedEver
-        ? `Accumulated SIP corpus of ${formatCompactINR(summary.finalAccumulationCorpus)} sustains ${formatCompactINR(summary.initialMonthlyExpense)}/mo withdrawals for ${summary.exhaustionYear} years until Age ${summary.exhaustionAge}.`
-        : `Accumulated SIP corpus of ${formatCompactINR(summary.finalAccumulationCorpus)} fully funds ${formatCompactINR(summary.initialMonthlyExpense)}/mo withdrawals for all ${summary.retirementSustainabilityYears} years.`;
+        ? `SWP corpus of ${formatCompactINR(startCorpusAtSwp)}${deferNote} (Eq ${summary.equityAllocation}% / BAF ${summary.bafAllocation}% / Liq ${summary.liquidAllocation}%) sustains ${formatCompactINR(summary.initialMonthlyExpense)}/mo withdrawals for ${summary.exhaustionYear} years until Age ${summary.exhaustionAge}.`
+        : `SWP corpus of ${formatCompactINR(startCorpusAtSwp)}${deferNote} (Eq ${summary.equityAllocation}% / BAF ${summary.bafAllocation}% / Liq ${summary.liquidAllocation}%) fully funds ${formatCompactINR(summary.initialMonthlyExpense)}/mo withdrawals for all ${summary.retirementSustainabilityYears} years.`;
+    }
+
+    // Update Three-Fund Panel displays
+    if (eqInitialCorpusText) {
+      eqInitialCorpusText.textContent = `${formatINR(summary.initialEquityCorpus || 0)} (${formatCompactINR(summary.initialEquityCorpus || 0)})`;
+    }
+    if (bafInitialCorpusText) {
+      bafInitialCorpusText.textContent = `${formatINR(summary.initialBafCorpus || 0)} (${formatCompactINR(summary.initialBafCorpus || 0)})`;
+    }
+    if (liqInitialCorpusText) {
+      liqInitialCorpusText.textContent = `${formatINR(summary.initialLiquidCorpus || 0)} (${formatCompactINR(summary.initialLiquidCorpus || 0)})`;
+    }
+    if (threeFundAllocTotalBadge) {
+      if (summary.isAllocationValid) {
+        threeFundAllocTotalBadge.textContent = '✓ Total: 100%';
+        threeFundAllocTotalBadge.className = 'alloc-badge alloc-badge-valid';
+      } else {
+        threeFundAllocTotalBadge.textContent = `⚠️ Total: ${Number(summary.allocTotalRaw || 0).toFixed(0)}% (Must be 100%)`;
+        threeFundAllocTotalBadge.className = 'alloc-badge alloc-badge-error';
+      }
+    }
+    if (dispReserve36mVal) {
+      dispReserve36mVal.textContent = `${formatINR(summary.initialReserve36m || 0)} (${formatCompactINR(summary.initialReserve36m || 0)})`;
+    }
+    if (dispReserveCoverageStatus) {
+      const initLiq = summary.initialLiquidCorpus || 0;
+      const res36 = summary.initialReserve36m || 0;
+      const mo1Need = summary.initialMonthlyExpense || 0;
+      if (initLiq >= res36) {
+        dispReserveCoverageStatus.innerHTML = `<span style="color: var(--snazzy-emerald); font-weight: 600;">✓ Initial Liquid (${formatCompactINR(initLiq)}) exceeds the 36-month reserve target.</span> Withdrawals &amp; additional expenses pay strictly from Liquid; replenishes via BAF → Equity if Liquid falls below current month's outflow.`;
+      } else if (initLiq >= mo1Need) {
+        dispReserveCoverageStatus.innerHTML = `Initial Liquid (${formatCompactINR(initLiq)}) covers Month 1 withdrawal (${formatCompactINR(mo1Need)}). When Liquid drops below a month's required outflow, it automatically replenishes up to the 36-month reserve via <strong>BAF → Equity</strong>.`;
+      } else {
+        dispReserveCoverageStatus.innerHTML = `<span style="color: var(--snazzy-gold-hover); font-weight: 600;">⚡ Initial Liquid (${formatCompactINR(initLiq)}) &lt; Month 1 outflow (${formatCompactINR(mo1Need)}):</span> Month 1 immediately replenishes Liquid up to 36-month reserve via <strong>Equity → BAF → Liquid</strong>.`;
+      }
+    }
+    if (swpStartDateHelp) {
+      const swpMoName = MONTH_NAMES_SHORT[Math.max(0, Math.min(11, (summary.swpStartMonth || 11) - 1))];
+      const swpMoFull = MONTH_NAMES_FULL[Math.max(0, Math.min(11, (summary.swpStartMonth || 11) - 1))];
+      if (swpStartMonthHelp) {
+        swpStartMonthHelp.textContent = `Starts in ${swpMoFull}`;
+      }
+      if (summary.hasSwpDateBeforeAccEnd) {
+        swpStartDateHelp.textContent = `⚠️ Clamped to accumulation end (${swpMoName} ${summary.swpStartYear})`;
+        swpStartDateHelp.className = 'input-help-line has-error-text';
+      } else if (summary.defermentGapMonths > 0) {
+        swpStartDateHelp.textContent = `SWP starts ${swpMoName} ${summary.swpStartYear} (+${summary.defermentGapMonths} mos post-acc growth)`;
+        swpStartDateHelp.className = 'input-help-line highlight';
+      } else {
+        swpStartDateHelp.textContent = `SWP begins ${swpMoName} ${summary.swpStartYear} (Age ${summary.swpStartAge})`;
+        swpStartDateHelp.className = 'input-help-line highlight';
+      }
+    }
+    if (sipSwpDurationHelp) {
+      sipSwpDurationHelp.textContent = `Simulates ${summary.retirementSustainabilityYears} years (${summary.retirementSustainabilityYears * 12} months) of 3-fund SWP`;
     }
   }
 
@@ -1385,10 +1600,19 @@ function updatePlanInternal(overrides = {}) {
 
   // 4. Advisory Insights & Alerts
   if (isSip) {
-    advisorySection.className = 'snazzy-insights-card';
-    insightIconBox.textContent = '📈';
-    insightHeading.textContent = `SIP Wealth Accumulation: ${formatCompactINR(summary.finalAccumulationCorpus)} at ${inputs.expectedReturn}% Return`;
-    insightText.textContent = `By investing ${formatINR(inputs.monthlySip)}/month for ${inputs.sipPeriodYears} years at ${inputs.expectedReturn}% p.a. expected return${inputs.lumpsum > 0 ? ' (with initial lumpsum of ' + formatINR(inputs.lumpsum) + ')' : ''}, your total investment of ${formatINR(summary.totalInvested)} is projected to grow into a maturity corpus of ${formatINR(summary.finalAccumulationCorpus)}, creating ${formatINR(totalWealthGain)} in compounding wealth returns.`;
+    advisorySection.className = summary.isExhaustedEver ? 'snazzy-insights-card warning' : 'snazzy-insights-card';
+    insightIconBox.textContent = summary.isExhaustedEver ? '⚠️' : (summary.totalAccYears === 0 ? '💼' : '📈');
+    const swpCorpusVal = summary.corpusAtSwpStart !== undefined ? summary.corpusAtSwpStart : summary.finalAccumulationCorpus;
+    if (summary.totalAccYears === 0) {
+      insightHeading.textContent = `Direct Lumpsum 3-Fund SWP: ${formatCompactINR(swpCorpusVal)} Starting Corpus`;
+      insightText.textContent = `Allocated directly from your initial lumpsum of ${formatINR(inputs.lumpsum)} (No SIP) into Equity (${summary.equityAllocation}% @ ${summary.equityReturn}%), Balanced Advantage (${summary.bafAllocation}% @ ${summary.bafReturn}%), and Liquid (${summary.liquidAllocation}% @ ${summary.liquidReturn}%). ${summary.sustainabilityText}`;
+    } else if (inputs.monthlySip === 0) {
+      insightHeading.textContent = `Lumpsum Accumulation & 3-Fund SWP: ${formatCompactINR(swpCorpusVal)} at ${inputs.expectedReturn}% Return`;
+      insightText.textContent = `Your lumpsum of ${formatINR(inputs.lumpsum)} (No Monthly SIP) compounds for ${summary.totalAccYears} years at ${inputs.expectedReturn}% p.a. into ${formatINR(summary.finalAccumulationCorpus)}, then transitions into your 3-Fund SWP. ${summary.sustainabilityText}`;
+    } else {
+      insightHeading.textContent = `SIP Wealth Accumulation: ${formatCompactINR(summary.finalAccumulationCorpus)} at ${inputs.expectedReturn}% Return`;
+      insightText.textContent = `By investing ${formatINR(inputs.monthlySip)}/month for ${inputs.sipPeriodYears} years at ${inputs.expectedReturn}% p.a. expected return${inputs.lumpsum > 0 ? ' (with initial lumpsum of ' + formatINR(inputs.lumpsum) + ')' : ''}, your total investment of ${formatINR(summary.totalInvested)} is projected to grow into a maturity corpus of ${formatINR(summary.finalAccumulationCorpus)}, creating ${formatINR(totalWealthGain)} in compounding wealth returns.`;
+    }
     metaAccReturn.textContent = formatPercent(summary.expectedReturn);
     metaSwpReturn.textContent = formatCompactINR(totalWealthGain);
     metaInflation.textContent = formatCompactINR(summary.totalInvested);
@@ -1419,9 +1643,16 @@ function updatePlanInternal(overrides = {}) {
 
   // 5. Dynamic Table Column Headers
   thDynamicAccGain.textContent = `Gain / Yr (${summary.expectedReturn}%)`;
-  thDynamicGain.textContent = `Total Gain (${summary.swpReturn}%)`;
+  const dynGainEl = document.getElementById('thDynamicGain');
+  if (dynGainEl) {
+    dynGainEl.textContent = isSip ? 'Total Gain (3 Funds)' : `Total Gain (${summary.swpReturn}%)`;
+  }
 
-  if (summary.growthPauseYears > 0) {
+  if (summary.totalAccYears === 0) {
+    accTableSubheader.textContent = `Direct Lumpsum SWP (${formatINR(inputs.lumpsum)}) • No SIP Stage`;
+  } else if (inputs.monthlySip === 0) {
+    accTableSubheader.textContent = `Lumpsum Only (${formatINR(inputs.lumpsum)}) • ${summary.totalAccYears} Yrs @ ${summary.expectedReturn}% • No SIP`;
+  } else if (summary.growthPauseYears > 0) {
     accTableSubheader.textContent = `SIP ${formatINR(inputs.monthlySip)}/mo (${summary.sipActiveYears} Yrs) + ${summary.growthPauseYears} Yrs Compounding @ ${summary.expectedReturn}% • Retires Age ${summary.retirementStartAge}`;
   } else if (inputs.stepUpEnabled) {
     const stepLabel = inputs.stepUpType === 'percent' ? `+${inputs.stepUpValue}%/yr Step-Up` : `+${formatINR(inputs.stepUpValue)}/yr Step-Up`;
@@ -1429,7 +1660,12 @@ function updatePlanInternal(overrides = {}) {
   } else {
     accTableSubheader.textContent = `SIP ${formatINR(inputs.monthlySip)}/mo @ ${summary.expectedReturn}% p.a. • ${inputs.sipPeriodYears} Yrs Accumulation`;
   }
-  if (summary.isExhaustedEver) {
+  if (isSip) {
+    const fundLabel = `Eq ${summary.equityAllocation}% (${summary.equityReturn}%) • BAF ${summary.bafAllocation}% (${summary.bafReturn}%) • Liq ${summary.liquidAllocation}% (${summary.liquidReturn}%)`;
+    retTableSubheader.textContent = summary.isExhaustedEver
+      ? `${fundLabel} • ⚠️ Exhausts at Age ${summary.exhaustionAge} (${summary.sustainabilityYears} Yrs)`
+      : `${fundLabel} • ${inputs.inflation}% Inflation • Sustains ${summary.retirementSustainabilityYears} Yrs`;
+  } else if (summary.isExhaustedEver) {
     retTableSubheader.textContent = `SWP Gain @ ${summary.swpReturn}% • ⚠️ Exhausts at Age ${summary.exhaustionAge} (${summary.sustainabilityYears} Yrs)`;
   } else {
     retTableSubheader.textContent = `SWP Gain @ ${summary.swpReturn}% p.a. • ${inputs.inflation}% Inflation • Sustains ${summary.retirementSustainabilityYears} Yrs`;
@@ -1438,10 +1674,14 @@ function updatePlanInternal(overrides = {}) {
   // Table Row Count Texts
   const endAccYear = summary.startYear + summary.totalAccYears - 1;
   const endAccAge = inputs.currentAge + summary.totalAccYears - 1;
-  const periodSpanText = formatPeriodSpan(inputs.startMonth || 11, summary.startYear, summary.totalAccYears);
+  const periodSpanText = formatPeriodSpan(inputs.startMonth || 11, summary.startYear, Math.max(1, summary.totalAccYears));
   if (accRowCountText) {
-    if (isSip) {
-      const detailNote = summary.growthPauseYears > 0 ? ` (${summary.sipActiveYears} yrs active SIP + ${summary.growthPauseYears} yrs compounding / withdrawals)` : '';
+    if (isSip && summary.totalAccYears === 0) {
+      accRowCountText.textContent = `0 Accumulation Years (Immediate Direct Lumpsum SWP • Age ${inputs.currentAge})`;
+    } else if (isSip) {
+      const detailNote = inputs.monthlySip === 0
+        ? ` (Pure Lumpsum growth — No SIP)`
+        : (summary.growthPauseYears > 0 ? ` (${summary.sipActiveYears} yrs active SIP + ${summary.growthPauseYears} yrs compounding / withdrawals)` : '');
       accRowCountText.textContent = `Showing all ${summary.totalAccYears} Years (${periodSpanText}${detailNote})`;
     } else {
       const detailNote = summary.growthPauseYears > 0 ? ` (${summary.sipActiveYears} yrs active SIP + ${summary.growthPauseYears} yrs compounding)` : '';
@@ -1473,6 +1713,23 @@ function updatePlan() {
  * Renders Accumulation Stage Table
  */
 function renderAccumulationTable(rows) {
+  if (!rows || rows.length === 0) {
+    const lump = currentPlan && currentPlan.inputs ? currentPlan.inputs.lumpsum : 0;
+    accumulationTableBody.innerHTML = `
+      <tr>
+        <td colspan="8" style="padding: 28px 18px; text-align: center; color: var(--snazzy-text-muted); font-family: var(--font-brand); white-space: normal; line-height: 1.5;">
+          <div style="font-size: 14px; font-weight: 700; color: var(--snazzy-navy); margin-bottom: 4px;">
+            ⚡ Direct Lumpsum SWP Mode (No SIP Accumulation)
+          </div>
+          <div>
+            Initial Lumpsum of <strong style="color: var(--snazzy-emerald);">${formatINR(lump)}</strong> enters the Three-Fund SWP directly on the Withdrawal Start Date without an accumulation stage.
+          </div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
   let html = '';
   rows.forEach((row) => {
     let expenseDisplay = '<span style="color: #94A3B8;">-</span>';
@@ -1519,8 +1776,42 @@ function renderAccumulationTable(rows) {
 
 /**
  * Renders Retirement Stage Table with Month-by-Month SWP Breakdown
+ * Goal-Based Planning uses original 6-column layout untouched;
+ * SIP-Based Planning renders the 3-Fund SWP bucket layout.
  */
 function renderRetirementTable(rows, summary) {
+  const isThreeFund = Boolean(currentPlan && currentPlan.isThreeFundSwp);
+
+  if (retTableHead) {
+    if (isThreeFund) {
+      retTableHead.innerHTML = `
+        <tr>
+          <th class="col-center" style="cursor: pointer;" title="Click any year row to view 12 monthly 3-fund SWP calculations">Retirement Year</th>
+          <th>Starting Corpus</th>
+          <th>Equity (${summary.equityReturn}%)</th>
+          <th>BAF (${summary.bafReturn}%)</th>
+          <th>Liquid (${summary.liquidReturn}%)</th>
+          <th>Annual Household Exp</th>
+          <th id="thDynamicGain">Total Gain (3 Funds)</th>
+          <th>Total Withdrawal</th>
+          <th>Ending Corpus</th>
+        </tr>
+      `;
+    } else {
+      retTableHead.innerHTML = `
+        <tr>
+          <th class="col-center" style="cursor: pointer;" title="Click any year row to view 12 monthly SWP calculations">Retirement Year</th>
+          <th>Starting Corpus</th>
+          <th>Annual Household Expense</th>
+          <th id="thDynamicGain">Total Gain (${summary.swpReturn}%)</th>
+          <th>Total Withdrawal</th>
+          <th>Ending Corpus</th>
+        </tr>
+      `;
+    }
+  }
+
+  const colSpanCount = isThreeFund ? 9 : 6;
   let html = '';
   let exhaustionBannerAdded = false;
 
@@ -1547,110 +1838,245 @@ function renderRetirementTable(rows, summary) {
     const hasFutureExpense = Boolean(row.futureExpense && row.futureExpense > 0);
     const reasonText = row.futureExpenseReason ? ` (${row.futureExpenseReason})` : '';
     const futureExpenseBadge = hasFutureExpense
-      ? ` <span class="fe-phase-badge fe-phase-swp" style="margin-left: 4px; font-size: 10px;" title="Milestone goal expense of ${formatINR(row.futureExpense)}${reasonText} deducted at year start">-${formatINR(row.futureExpense)} Goal${reasonText}</span>`
+      ? ` <span class="fe-phase-badge fe-phase-swp" style="margin-left: 4px; font-size: 10px;" title="Milestone goal expense of ${formatINR(row.futureExpense)}${reasonText} funded via Liquid">-${formatINR(row.futureExpense)} Goal${reasonText}</span>`
       : '';
 
-    html += `
-      <tr class="${rowClass}" data-year="${row.yearNumber}">
-        <td class="col-center" style="font-weight: 600; text-align: left; padding-left: 14px;">
-          <span class="ret-expand-icon">▶</span>
-          <span style="font-weight: 700; color: var(--snazzy-navy);">Yr ${row.yearNumber}</span>${yearPeriodDisplay}
-          &nbsp;${agePill}${futureExpenseBadge}
-        </td>
-        <td style="font-weight: 600;">
-          ${row.beginningCorpus > 0 ? formatINR(row.beginningCorpus) : '<span style="color:#94A3B8;">₹0</span>'}
-          ${hasFutureExpense ? `
-            <div style="font-size: 11px; color: var(--snazzy-burgundy); font-weight: 600; margin-top: 2px;">
-              -${formatINR(row.futureExpense)} <span style="font-size: 9.5px; font-weight: 600; background: #FEF3C7; color: #B45309; padding: 1px 5px; border-radius: 3px; border: 1px solid #FDE68A;">${row.futureExpenseReason || 'Goal Expense'}</span>
-            </div>
-            <div style="font-size: 10px; color: var(--snazzy-text-dim); font-weight: 500;">
-              Net Invested: ${formatINR(row.startingCorpusAfterFutureExpense)}
-            </div>
-          ` : ''}
-        </td>
-        <td style="color: ${row.beginningCorpus > 0 ? 'var(--snazzy-burgundy)' : 'var(--snazzy-text-dim)'};">
-          ${formatINR(row.householdExpense)}${inflationBadge}
-        </td>
-        <td style="color: ${row.gain > 0 ? 'var(--snazzy-gold)' : 'var(--snazzy-text-dim)'}; font-weight: 600;">
-          ${row.gain > 0 ? '+' + formatINR(row.gain) : '<span style="color:#94A3B8;">₹0</span>'}
-        </td>
-        <td style="color: ${row.actualWithdrawal > 0 ? 'var(--snazzy-burgundy)' : 'var(--snazzy-text-dim)'}; font-weight: 600;">
-          ${row.actualWithdrawal > 0 ? formatINR(row.actualWithdrawal) : '<span style="color:#94A3B8;">₹0</span>'}
-        </td>
-        <td style="font-weight: 700; color: ${row.endCorpus > 0 ? 'var(--snazzy-navy)' : 'var(--snazzy-burgundy)'};">
-          ${row.endCorpus > 0 ? formatINR(row.endCorpus) : (row.yearStatus === 'depleted' ? '⚠️ Corpus Exhausted (₹0)' : '<span style="color:#94A3B8;">₹0 (Depleted)</span>')}
-        </td>
-      </tr>
-    `;
-
-    // Monthly breakdown sub-row
-    if (row.months && row.months.length > 0) {
-      const monthlySwpRate = (summary.swpReturn / 12).toFixed(3);
-      const monthlyWithdrawalTarget = row.householdExpense / 12;
+    if (isThreeFund) {
+      const eqTransferNote = row.totalEqToBaf > 0
+        ? `<div style="font-size: 10px; color: #B45309; font-weight: 600;">→ BAF: -${formatCompactINR(row.totalEqToBaf)}</div>`
+        : '';
+      const bafTransferNote = (row.totalEqToBaf > 0 || row.totalBafToLiq > 0 || row.totalBafRefilledFromEq > 0)
+        ? `<div style="font-size: 10px; color: #1D4ED8; font-weight: 600;">${row.totalEqToBaf > 0 ? `+${formatCompactINR(row.totalEqToBaf)} ` : ''}→ Liq: -${formatCompactINR(row.totalBafToLiq)}${row.totalBafRefilledFromEq > 0 ? ` <span style="color:var(--snazzy-gold-hover);">(Refilled +${formatCompactINR(row.totalBafRefilledFromEq)})</span>` : ''}</div>`
+        : '';
+      const liqTransferNote = row.totalBafToLiq > 0
+        ? `<div style="font-size: 10px; color: var(--snazzy-emerald); font-weight: 600;">+${formatCompactINR(row.totalBafToLiq)} from BAF</div>`
+        : '';
 
       html += `
-        <tr class="ret-monthly-breakdown-row" id="retMonthlyRow_${row.yearNumber}" style="display: none;">
-          <td colspan="6">
-            <div class="ret-monthly-card">
-              <div class="ret-monthly-header">
-                <span>📅 Year ${row.yearNumber}${row.yearLabel ? ` (${row.yearLabel})` : ''} Month-by-Month SWP Breakdown (Age ${row.age})</span>
-                <span style="font-size: 11px; font-weight: 500; color: var(--snazzy-text-dim);">
-                  Monthly Return: ${monthlySwpRate}% (${summary.swpReturn}%/12) • Monthly Withdrawal: ${formatINR(monthlyWithdrawalTarget)}
-                </span>
+        <tr class="${rowClass}" data-year="${row.yearNumber}">
+          <td class="col-center" style="font-weight: 600; text-align: left; padding-left: 14px;">
+            <span class="ret-expand-icon">▶</span>
+            <span style="font-weight: 700; color: var(--snazzy-navy);">Yr ${row.yearNumber}</span>${yearPeriodDisplay}
+            &nbsp;${agePill}${futureExpenseBadge}
+          </td>
+          <td style="font-weight: 600;">
+            ${row.beginningCorpus > 0 ? formatINR(row.beginningCorpus) : '<span style="color:#94A3B8;">₹0</span>'}
+            ${hasFutureExpense ? `
+              <div style="font-size: 10.5px; color: var(--snazzy-burgundy); font-weight: 600; margin-top: 2px;">
+                Goal via Liquid: -${formatINR(row.futureExpense)}
               </div>
-              <div style="overflow-x: auto;">
-                <table class="snazzy-report-table monthly-subtable">
-                  <thead>
-                    <tr>
-                      <th class="col-center">Month</th>
-                      <th>Opening Corpus</th>
-                      <th>Monthly Withdrawal</th>
-                      <th>Remaining After Withdrawal</th>
-                      <th>Monthly Gain</th>
-                      <th>Closing Corpus</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${row.months.map(m => `
-                      <tr>
-                        <td class="col-center" style="font-weight: 600; color: var(--snazzy-text-dim);">${m.monthLabel ? `Month ${m.month} (${m.monthLabel})` : `Month ${m.month}`}</td>
-                        <td style="font-weight: 600;">
-                          ${m.openingCorpus > 0 ? formatINR(m.openingCorpus) : '₹0'}
-                          ${m.month === 1 && hasFutureExpense ? `
-                            <div style="font-size: 9.5px; color: var(--snazzy-burgundy); font-weight: 600; margin-top: 2px;">
-                              (After -${formatINR(row.futureExpense)} Goal Expense)
-                            </div>
-                          ` : ''}
-                        </td>
-                        <td style="color: ${m.monthlyWithdrawal > 0 ? 'var(--snazzy-burgundy)' : '#94A3B8'}; font-weight: 600;">
-                          ${m.monthlyWithdrawal > 0 ? formatINR(m.monthlyWithdrawal) : '₹0'}
-                        </td>
-                        <td style="color: var(--snazzy-navy);">${m.remainingAfterWithdrawal > 0 ? formatINR(m.remainingAfterWithdrawal) : '₹0'}</td>
-                        <td style="color: ${m.monthlyGain > 0 ? 'var(--snazzy-emerald)' : '#94A3B8'}; font-weight: 600;">
-                          ${m.monthlyGain > 0 ? '+' + formatINR(m.monthlyGain) : '₹0'}
-                        </td>
-                        <td style="font-weight: 700; color: ${m.closingCorpus > 0 ? 'var(--snazzy-navy)' : 'var(--snazzy-burgundy)'};">
-                          ${m.closingCorpus > 0 ? formatINR(m.closingCorpus) : '₹0'}
-                        </td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <td class="col-center">Year ${row.yearNumber} Total</td>
-                      <td style="font-weight: 700;">${row.beginningCorpus > 0 ? formatINR(row.beginningCorpus) : '₹0'}</td>
-                      <td style="color: var(--snazzy-burgundy); font-weight: 700;">${formatINR(row.actualWithdrawal)}</td>
-                      <td style="color: #94A3B8;">-</td>
-                      <td style="color: var(--snazzy-gold); font-weight: 700;">+${formatINR(row.gain)}</td>
-                      <td style="font-weight: 800; color: var(--snazzy-navy);">${row.endCorpus > 0 ? formatINR(row.endCorpus) : '₹0'}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
+            ` : ''}
+          </td>
+          <td style="font-weight: 600; color: var(--snazzy-navy);">
+            ${row.endEquity > 0 ? formatINR(row.endEquity) : '<span style="color:#94A3B8;">₹0</span>'}
+            ${eqTransferNote}
+          </td>
+          <td style="font-weight: 600; color: #92400E;">
+            ${row.endBaf > 0 ? formatINR(row.endBaf) : '<span style="color:#94A3B8;">₹0</span>'}
+            ${bafTransferNote}
+          </td>
+          <td style="font-weight: 600; color: var(--snazzy-emerald);">
+            ${row.endLiquid > 0 ? formatINR(row.endLiquid) : '<span style="color:#94A3B8;">₹0</span>'}
+            ${liqTransferNote}
+          </td>
+          <td style="color: ${row.beginningCorpus > 0 ? 'var(--snazzy-burgundy)' : 'var(--snazzy-text-dim)'};">
+            ${formatINR(row.householdExpense)}${inflationBadge}
+          </td>
+          <td style="color: ${row.gain > 0 ? 'var(--snazzy-gold)' : 'var(--snazzy-text-dim)'}; font-weight: 600;">
+            ${row.gain > 0 ? '+' + formatINR(row.gain) : '<span style="color:#94A3B8;">₹0</span>'}
+          </td>
+          <td style="color: ${row.actualWithdrawal > 0 ? 'var(--snazzy-burgundy)' : 'var(--snazzy-text-dim)'}; font-weight: 600;">
+            ${row.actualWithdrawal > 0 ? formatINR(row.actualWithdrawal) : '<span style="color:#94A3B8;">₹0</span>'}
+          </td>
+          <td style="font-weight: 700; color: ${row.endCorpus > 0 ? 'var(--snazzy-navy)' : 'var(--snazzy-burgundy)'};">
+            ${row.endCorpus > 0 ? formatINR(row.endCorpus) : (row.yearStatus === 'depleted' ? '⚠️ Corpus Exhausted (₹0)' : '<span style="color:#94A3B8;">₹0 (Depleted)</span>')}
           </td>
         </tr>
       `;
+    } else {
+      html += `
+        <tr class="${rowClass}" data-year="${row.yearNumber}">
+          <td class="col-center" style="font-weight: 600; text-align: left; padding-left: 14px;">
+            <span class="ret-expand-icon">▶</span>
+            <span style="font-weight: 700; color: var(--snazzy-navy);">Yr ${row.yearNumber}</span>${yearPeriodDisplay}
+            &nbsp;${agePill}${futureExpenseBadge}
+          </td>
+          <td style="font-weight: 600;">
+            ${row.beginningCorpus > 0 ? formatINR(row.beginningCorpus) : '<span style="color:#94A3B8;">₹0</span>'}
+            ${hasFutureExpense ? `
+              <div style="font-size: 11px; color: var(--snazzy-burgundy); font-weight: 600; margin-top: 2px;">
+                -${formatINR(row.futureExpense)} <span style="font-size: 9.5px; font-weight: 600; background: #FEF3C7; color: #B45309; padding: 1px 5px; border-radius: 3px; border: 1px solid #FDE68A;">${row.futureExpenseReason || 'Goal Expense'}</span>
+              </div>
+              <div style="font-size: 10px; color: var(--snazzy-text-dim); font-weight: 500;">
+                Net Invested: ${formatINR(row.startingCorpusAfterFutureExpense)}
+              </div>
+            ` : ''}
+          </td>
+          <td style="color: ${row.beginningCorpus > 0 ? 'var(--snazzy-burgundy)' : 'var(--snazzy-text-dim)'};">
+            ${formatINR(row.householdExpense)}${inflationBadge}
+          </td>
+          <td style="color: ${row.gain > 0 ? 'var(--snazzy-gold)' : 'var(--snazzy-text-dim)'}; font-weight: 600;">
+            ${row.gain > 0 ? '+' + formatINR(row.gain) : '<span style="color:#94A3B8;">₹0</span>'}
+          </td>
+          <td style="color: ${row.actualWithdrawal > 0 ? 'var(--snazzy-burgundy)' : 'var(--snazzy-text-dim)'}; font-weight: 600;">
+            ${row.actualWithdrawal > 0 ? formatINR(row.actualWithdrawal) : '<span style="color:#94A3B8;">₹0</span>'}
+          </td>
+          <td style="font-weight: 700; color: ${row.endCorpus > 0 ? 'var(--snazzy-navy)' : 'var(--snazzy-burgundy)'};">
+            ${row.endCorpus > 0 ? formatINR(row.endCorpus) : (row.yearStatus === 'depleted' ? '⚠️ Corpus Exhausted (₹0)' : '<span style="color:#94A3B8;">₹0 (Depleted)</span>')}
+          </td>
+        </tr>
+      `;
+    }
+
+    // Monthly breakdown sub-row
+    if (row.months && row.months.length > 0) {
+      const monthlyWithdrawalTarget = row.householdExpense / 12;
+
+      if (isThreeFund) {
+        html += `
+          <tr class="ret-monthly-breakdown-row" id="retMonthlyRow_${row.yearNumber}" style="display: none;">
+            <td colspan="${colSpanCount}">
+              <div class="ret-monthly-card">
+                <div class="ret-monthly-header">
+                  <span>📅 Year ${row.yearNumber}${row.yearLabel ? ` (${row.yearLabel})` : ''} Month-by-Month 3-Fund SWP Breakdown (Age ${row.age})</span>
+                  <span style="font-size: 11px; font-weight: 500; color: var(--snazzy-text-dim);">
+                    Eq ${summary.equityReturn}%/12 • BAF ${summary.bafReturn}%/12 • Liq ${summary.liquidReturn}%/12 • Monthly Withdrawal: ${formatINR(monthlyWithdrawalTarget)}
+                  </span>
+                </div>
+                <div style="overflow-x: auto;">
+                  <table class="snazzy-report-table monthly-subtable">
+                    <thead>
+                      <tr>
+                        <th class="col-center">Month</th>
+                        <th>36-Mo Reserve Target</th>
+                        <th>Eq → BAF</th>
+                        <th>BAF → Liq</th>
+                        <th>Liquid Open → Paid → Close</th>
+                        <th>BAF Close</th>
+                        <th>Equity Close</th>
+                        <th>Total Gain (3 Funds)</th>
+                        <th>Total Close</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${row.months.map(m => `
+                        <tr>
+                          <td class="col-center" style="font-weight: 600; color: var(--snazzy-text-dim);">
+                            ${m.monthLabel ? `M${m.month} (${m.monthLabel})` : `Month ${m.month}`}
+                            ${m.replenishmentTriggered ? `<span style="margin-left:4px;font-size:9px;background:#DBEAFE;color:#1D4ED8;padding:1px 4px;border-radius:3px;">Replenished</span>` : ''}
+                          </td>
+                          <td style="color: var(--snazzy-text-muted);">${formatINR(m.reserve36m)}</td>
+                          <td style="color: ${m.transferEqToBaf > 0 ? '#B45309' : '#94A3B8'}; font-weight: 600;">
+                            ${m.transferEqToBaf > 0 ? formatINR(m.transferEqToBaf) : '-'}
+                          </td>
+                          <td style="color: ${m.transferBafToLiq > 0 ? '#1D4ED8' : '#94A3B8'}; font-weight: 600;">
+                            ${m.transferBafToLiq > 0 ? formatINR(m.transferBafToLiq) : '-'}
+                          </td>
+                          <td>
+                            <span style="color:var(--snazzy-text-muted);">${formatCompactINR(m.liquidOpen)}</span>
+                            <span style="color:var(--snazzy-burgundy); font-weight:600;"> -${formatCompactINR(m.monthlyWithdrawal)}</span>
+                            <span style="color:var(--snazzy-emerald); font-weight:700;"> → ${formatINR(m.liquidClose)}</span>
+                            ${m.additionalExpensePaid > 0 ? `<div style="font-size:9.5px;color:var(--snazzy-burgundy);">(Incl. ${formatINR(m.additionalExpensePaid)} Goal Exp)</div>` : ''}
+                          </td>
+                          <td style="font-weight: 600; color: #92400E;">
+                            ${formatINR(m.bafClose)}
+                            ${m.bafRefilledFromEq > 0 ? `<div style="font-size:9.5px;color:var(--snazzy-gold-hover);font-weight:600;">(Refilled +${formatINR(m.bafRefilledFromEq)} from Eq)</div>` : ''}
+                          </td>
+                          <td style="font-weight: 600; color: var(--snazzy-navy);">${formatINR(m.equityClose)}</td>
+                          <td style="color: ${m.monthlyGain > 0 ? 'var(--snazzy-emerald)' : '#94A3B8'}; font-weight: 600;">
+                            ${m.monthlyGain > 0 ? '+' + formatINR(m.monthlyGain) : '₹0'}
+                          </td>
+                          <td style="font-weight: 700; color: ${m.closingCorpus > 0 ? 'var(--snazzy-navy)' : 'var(--snazzy-burgundy)'};">
+                            ${formatINR(m.closingCorpus)}
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td class="col-center">Yr ${row.yearNumber} Total</td>
+                        <td>-</td>
+                        <td style="color:#B45309;">${row.totalEqToBaf > 0 ? formatINR(row.totalEqToBaf) : '-'}</td>
+                        <td style="color:#1D4ED8;">${row.totalBafToLiq > 0 ? formatINR(row.totalBafToLiq) : '-'}</td>
+                        <td style="color: var(--snazzy-emerald); font-weight: 700;">End: ${formatINR(row.endLiquid)}</td>
+                        <td style="color: #92400E; font-weight: 700;">${formatINR(row.endBaf)}</td>
+                        <td style="color: var(--snazzy-navy); font-weight: 700;">${formatINR(row.endEquity)}</td>
+                        <td style="color: var(--snazzy-gold); font-weight: 700;">+${formatINR(row.gain)}</td>
+                        <td style="font-weight: 800; color: var(--snazzy-navy);">${formatINR(row.endCorpus)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </td>
+          </tr>
+        `;
+      } else {
+        const monthlySwpRate = (summary.swpReturn / 12).toFixed(3);
+        html += `
+          <tr class="ret-monthly-breakdown-row" id="retMonthlyRow_${row.yearNumber}" style="display: none;">
+            <td colspan="${colSpanCount}">
+              <div class="ret-monthly-card">
+                <div class="ret-monthly-header">
+                  <span>📅 Year ${row.yearNumber}${row.yearLabel ? ` (${row.yearLabel})` : ''} Month-by-Month SWP Breakdown (Age ${row.age})</span>
+                  <span style="font-size: 11px; font-weight: 500; color: var(--snazzy-text-dim);">
+                    Monthly Return: ${monthlySwpRate}% (${summary.swpReturn}%/12) • Monthly Withdrawal: ${formatINR(monthlyWithdrawalTarget)}
+                  </span>
+                </div>
+                <div style="overflow-x: auto;">
+                  <table class="snazzy-report-table monthly-subtable">
+                    <thead>
+                      <tr>
+                        <th class="col-center">Month</th>
+                        <th>Opening Corpus</th>
+                        <th>Monthly Withdrawal</th>
+                        <th>Remaining After Withdrawal</th>
+                        <th>Monthly Gain</th>
+                        <th>Closing Corpus</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${row.months.map(m => `
+                        <tr>
+                          <td class="col-center" style="font-weight: 600; color: var(--snazzy-text-dim);">${m.monthLabel ? `Month ${m.month} (${m.monthLabel})` : `Month ${m.month}`}</td>
+                          <td style="font-weight: 600;">
+                            ${m.openingCorpus > 0 ? formatINR(m.openingCorpus) : '₹0'}
+                            ${m.month === 1 && hasFutureExpense ? `
+                              <div style="font-size: 9.5px; color: var(--snazzy-burgundy); font-weight: 600; margin-top: 2px;">
+                                (After -${formatINR(row.futureExpense)} Goal Expense)
+                              </div>
+                            ` : ''}
+                          </td>
+                          <td style="color: ${m.monthlyWithdrawal > 0 ? 'var(--snazzy-burgundy)' : '#94A3B8'}; font-weight: 600;">
+                            ${m.monthlyWithdrawal > 0 ? formatINR(m.monthlyWithdrawal) : '₹0'}
+                          </td>
+                          <td style="color: var(--snazzy-navy);">${m.remainingAfterWithdrawal > 0 ? formatINR(m.remainingAfterWithdrawal) : '₹0'}</td>
+                          <td style="color: ${m.monthlyGain > 0 ? 'var(--snazzy-emerald)' : '#94A3B8'}; font-weight: 600;">
+                            ${m.monthlyGain > 0 ? '+' + formatINR(m.monthlyGain) : '₹0'}
+                          </td>
+                          <td style="font-weight: 700; color: ${m.closingCorpus > 0 ? 'var(--snazzy-navy)' : 'var(--snazzy-burgundy)'};">
+                            ${m.closingCorpus > 0 ? formatINR(m.closingCorpus) : '₹0'}
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td class="col-center">Year ${row.yearNumber} Total</td>
+                        <td style="font-weight: 700;">${row.beginningCorpus > 0 ? formatINR(row.beginningCorpus) : '₹0'}</td>
+                        <td style="color: var(--snazzy-burgundy); font-weight: 700;">${formatINR(row.actualWithdrawal)}</td>
+                        <td style="color: #94A3B8;">-</td>
+                        <td style="color: var(--snazzy-gold); font-weight: 700;">+${formatINR(row.gain)}</td>
+                        <td style="font-weight: 800; color: var(--snazzy-navy);">${row.endCorpus > 0 ? formatINR(row.endCorpus) : '₹0'}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </td>
+          </tr>
+        `;
+      }
     }
 
     // Add explanatory notice right below the depleted year
@@ -1658,7 +2084,7 @@ function renderRetirementTable(rows, summary) {
       exhaustionBannerAdded = true;
       html += `
         <tr>
-          <td colspan="6" style="background: #FFF5F5; border: 1px solid #FECACA; padding: 12px 16px; text-align: center; color: var(--snazzy-burgundy); font-size: 12px; line-height: 1.5;">
+          <td colspan="${colSpanCount}" style="background: #FFF5F5; border: 1px solid #FECACA; padding: 12px 16px; text-align: center; color: var(--snazzy-burgundy); font-size: 12px; line-height: 1.5;">
             <strong>⚠️ Retirement Corpus Fully Depleted at Age ${summary.exhaustionAge}:</strong> The accumulated corpus of ${formatINR(summary.finalAccumulationCorpus)} was exhausted in Year ${summary.sustainabilityYears} due to annual withdrawals (${formatINR(row.householdExpense)}). Subsequent years show ₹0 remaining.
           </td>
         </tr>
@@ -1773,11 +2199,19 @@ async function handlePdfDownload(btn) {
     const includeBreakdown = Boolean(includeBreakdownSwitch && includeBreakdownSwitch.checked);
 
     const inflation = parseNumberInput(inflationEl ? inflationEl.value : 6, 6);
-    const swpReturn = parseNumberInput(swpReturnEl ? swpReturnEl.value : 9, 9);
-    const preRetInflation = parseNumberInput(preRetirementInflationEl ? preRetirementInflationEl.value : 8, 8);
-    const curMonthlyExp = parseNumberInput(currentMonthlyExpenseEl ? currentMonthlyExpenseEl.value : 50000, 50000);
+    const swpReturn = (currentPlanningMode === 'sip' && currentPlan && currentPlan.isThreeFundSwp)
+      ? currentPlan.summary.weightedSwpReturn
+      : parseNumberInput(swpReturnEl ? swpReturnEl.value : 9, 9);
+    const preRetInflation = currentPlanningMode === 'sip'
+      ? parseNumberInput(sipPreRetirementInflationEl ? sipPreRetirementInflationEl.value : 8, 8)
+      : parseNumberInput(preRetirementInflationEl ? preRetirementInflationEl.value : 8, 8);
+    const curMonthlyExp = currentPlanningMode === 'sip'
+      ? parseNumberInput(sipCurrentMonthlyExpenseEl ? sipCurrentMonthlyExpenseEl.value : 50000, 50000)
+      : parseNumberInput(currentMonthlyExpenseEl ? currentMonthlyExpenseEl.value : 50000, 50000);
     const annualExp = parseNumberInput(annualExpensesEl ? annualExpensesEl.value : 0, 0);
-    const retSustainYears = parseNumberInput(retirementSustainabilityYearsEl ? retirementSustainabilityYearsEl.value : 20, 20);
+    const retSustainYears = currentPlanningMode === 'sip'
+      ? parseNumberInput(sipSwpDurationYearsEl ? sipSwpDurationYearsEl.value : 20, 20)
+      : parseNumberInput(retirementSustainabilityYearsEl ? retirementSustainabilityYearsEl.value : 20, 20);
 
     const isFutureExpense = Boolean(futureExpenseCheckbox && futureExpenseCheckbox.checked);
 
@@ -1787,29 +2221,31 @@ async function handlePdfDownload(btn) {
     // Capture or generate crisp high-DPI chart images for the PDF report
     let chartImages = { corpusImg: null, cashflowImg: null };
     try {
-      const activePlanForCharts = calculateFinancialPlan({
-        planningMode: currentPlanningMode,
-        monthlySip,
-        sipPeriodYears: sipYears,
-        currentAge: curAge,
-        retirementAge: retAge,
-        lumpsum,
-        startMonth,
-        startYear,
-        stepUpEnabled: isStepUp,
-        stepUpType,
-        stepUpValue: stepVal,
-        futureExpensesEnabled: isFutureExpense,
-        futureExpenses: { ...futureExpensesMap },
-        futureExpenseReasons: { ...futureExpenseReasonsMap },
-        expectedReturn: currentScenarios[0] || expReturnVal,
-        inflation,
-        swpReturn,
-        preRetirementInflation: preRetInflation,
-        currentMonthlyExpense: curMonthlyExp,
-        annualExpenses: annualExp,
-        retirementSustainabilityYears: retSustainYears,
-      });
+      const activePlanForCharts = (currentPlanningMode === 'sip' && currentPlan)
+        ? currentPlan
+        : calculateFinancialPlan({
+            planningMode: currentPlanningMode,
+            monthlySip,
+            sipPeriodYears: sipYears,
+            currentAge: curAge,
+            retirementAge: retAge,
+            lumpsum,
+            startMonth,
+            startYear,
+            stepUpEnabled: isStepUp,
+            stepUpType,
+            stepUpValue: stepVal,
+            futureExpensesEnabled: isFutureExpense,
+            futureExpenses: { ...futureExpensesMap },
+            futureExpenseReasons: { ...futureExpenseReasonsMap },
+            expectedReturn: currentScenarios[0] || expReturnVal,
+            inflation,
+            swpReturn,
+            preRetirementInflation: preRetInflation,
+            currentMonthlyExpense: curMonthlyExp,
+            annualExpenses: annualExp,
+            retirementSustainabilityYears: retSustainYears,
+          });
 
       chartImages = await generateChartImagesForReport(activePlanForCharts);
     } catch (chartErr) {
@@ -2015,10 +2451,42 @@ function setupListeners() {
       if (currentPlanningMode === 'sip') {
         const curSip = parseNumberInput(monthlySipEl.value, 0);
         if (monthlySipWords) {
-          monthlySipWords.textContent = `${formatINR(curSip)} / month (${formatCompactINR(curSip * 12)} / yr)`;
+          monthlySipWords.textContent = curSip > 0
+            ? `${formatINR(curSip)} / month (${formatCompactINR(curSip * 12)} / yr)`
+            : '₹0 / month (Direct Lumpsum — No SIP)';
         }
-        updatePlanInternal();
+        syncGoalRetirementParameters({ source: 'sipAmountInput' });
       }
+    });
+  }
+
+  if (directLumpsumSwpBtn) {
+    directLumpsumSwpBtn.addEventListener('click', () => {
+      if (currentPlanningMode !== 'sip') return;
+      const curAge = parseNumberInput(sipCurrentAgeEl ? sipCurrentAgeEl.value : 40, 40);
+      const retAge = parseNumberInput(sipRetirementAgeEl ? sipRetirementAgeEl.value : 60, 60);
+      const curSip = parseNumberInput(monthlySipEl ? monthlySipEl.value : 0, 0);
+      const curSipYrs = parseNumberInput(sipPeriodYearsEl ? sipPeriodYearsEl.value : 20, 20);
+      const alreadyDirect = (curSip === 0 && curSipYrs === 0 && retAge === curAge);
+
+      if (alreadyDirect) {
+        if (monthlySipEl) monthlySipEl.value = 35000;
+        if (sipRetirementAgeEl) sipRetirementAgeEl.value = curAge + 20;
+        if (retirementAgeEl) retirementAgeEl.value = curAge + 20;
+        if (sipPeriodYearsEl) sipPeriodYearsEl.value = 20;
+      } else {
+        if (monthlySipEl) monthlySipEl.value = 0;
+        if (sipPeriodYearsEl) sipPeriodYearsEl.value = 0;
+        if (sipRetirementAgeEl) sipRetirementAgeEl.value = curAge;
+        if (retirementAgeEl) retirementAgeEl.value = curAge;
+        if (lumpsumEl && parseNumberInput(lumpsumEl.value, 0) <= 0) {
+          lumpsumEl.value = 10000000;
+        }
+      }
+      swpStartDateManuallyEdited = false;
+      sipManualAnnualExpOverride = false;
+      syncGoalRetirementParameters({ source: 'directLumpsumSwp' });
+      syncFutureExpenseYearOptions();
     });
   }
 
@@ -2064,10 +2532,58 @@ function setupListeners() {
   if (annualExpensesEl) {
     annualExpensesEl.addEventListener('input', () => {
       if (currentPlanningMode === 'sip') {
+        sipManualAnnualExpOverride = true;
         updatePlanInternal();
       }
     });
   }
+
+  // SIP-Based Mode Three-Fund & Pre-SWP Listeners
+  [sipCurrentMonthlyExpenseEl, sipPreRetirementInflationEl].filter(Boolean).forEach((el) => {
+    el.addEventListener('input', () => {
+      if (currentPlanningMode === 'sip') {
+        sipManualAnnualExpOverride = false;
+        syncGoalRetirementParameters({ source: 'sipExpenseInput' });
+      }
+    });
+  });
+
+  [swpStartMonthEl, swpStartYearEl].filter(Boolean).forEach((el) => {
+    const handleSwpDateChange = () => {
+      if (currentPlanningMode === 'sip') {
+        swpStartDateManuallyEdited = true;
+        sipManualAnnualExpOverride = false;
+        syncGoalRetirementParameters({ source: 'swpDateInput' });
+        syncFutureExpenseYearOptions();
+      }
+    };
+    el.addEventListener('input', handleSwpDateChange);
+    el.addEventListener('change', handleSwpDateChange);
+  });
+
+  if (sipSwpDurationYearsEl) {
+    sipSwpDurationYearsEl.addEventListener('input', () => {
+      if (currentPlanningMode === 'sip') {
+        syncGoalRetirementParameters({ source: 'sipSwpDuration' });
+        syncFutureExpenseYearOptions();
+      }
+    });
+  }
+
+  [
+    eqAllocPercentEl,
+    eqReturnPercentEl,
+    bafAllocPercentEl,
+    bafReturnPercentEl,
+    liqAllocPercentEl,
+    liqReturnPercentEl,
+  ].filter(Boolean).forEach((el) => {
+    el.addEventListener('input', () => {
+      if (currentPlanningMode === 'sip') {
+        updatePlanInternal();
+      }
+    });
+  });
 
 
   // Step-Up SIP Toggle Switch and Box Click

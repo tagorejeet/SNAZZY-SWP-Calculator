@@ -45,38 +45,47 @@ export function renderCharts(planData) {
 
   let cumInvested = inputs.lumpsum;
 
-  // Accumulation points
-  accumulationRows.forEach((row, idx) => {
-    cumInvested += row.annualSip;
-    const yearLabelShort = isSipMode ? `Yr ${row.yearNumber}` : `Age ${row.age}`;
-    const yearPeriodLabel = row.yearLabel || row.calendarYear;
+  // Accumulation points (if any; 0 rows in Direct Lumpsum Immediate SWP)
+  if (accumulationRows && accumulationRows.length > 0) {
+    accumulationRows.forEach((row, idx) => {
+      cumInvested += row.annualSip;
+      const yearLabelShort = isSipMode ? `Yr ${row.yearNumber}` : `Age ${row.age}`;
+      const yearPeriodLabel = row.yearLabel || row.calendarYear;
 
-    // If a future expense was deducted in this year, insert the immediate withdrawal dip point
-    if (row.futureExpense > 0) {
-      labels.push(`${yearLabelShort} (-${formatCompactINR(row.futureExpense)})`);
-      corpusValues.push(row.netStartAmount);
-      // Principal invested before this year's SIP
-      investedValues.push(Math.max(0, cumInvested - row.annualSip));
-      pointColors.push('#891228'); // Red/Burgundy marker for expense withdrawal
-      pointRadii.push(5.5);
-      pointCustomMeta.push({
-        isExpenseDip: true,
-        yearLabel: yearLabelShort,
-        periodLabel: yearPeriodLabel,
-        expenseAmount: row.futureExpense,
-        phase: 'SIP Accumulation Phase',
-      });
-    }
+      // If a future expense was deducted in this year, insert the immediate withdrawal dip point
+      if (row.futureExpense > 0) {
+        labels.push(`${yearLabelShort} (-${formatCompactINR(row.futureExpense)})`);
+        corpusValues.push(row.netStartAmount);
+        // Principal invested before this year's SIP
+        investedValues.push(Math.max(0, cumInvested - row.annualSip));
+        pointColors.push('#891228'); // Red/Burgundy marker for expense withdrawal
+        pointRadii.push(5.5);
+        pointCustomMeta.push({
+          isExpenseDip: true,
+          yearLabel: yearLabelShort,
+          periodLabel: yearPeriodLabel,
+          expenseAmount: row.futureExpense,
+          phase: 'SIP Accumulation Phase',
+        });
+      }
 
-    // End-of-year point after compounding & SIP additions
-    const label = isSipMode ? `Yr ${row.yearNumber} (${yearPeriodLabel})` : `Age ${row.age} (Y${row.yearNumber})`;
-    labels.push(label);
-    corpusValues.push(row.endAmount);
+      // End-of-year point after compounding & SIP additions
+      const label = isSipMode ? `Yr ${row.yearNumber} (${yearPeriodLabel})` : `Age ${row.age} (Y${row.yearNumber})`;
+      labels.push(label);
+      corpusValues.push(row.endAmount);
+      investedValues.push(cumInvested);
+      pointColors.push(idx === accumulationRows.length - 1 ? '#CD9B30' : '#061C41');
+      pointRadii.push(idx === accumulationRows.length - 1 ? 6 : 2.5);
+      pointCustomMeta.push(null);
+    });
+  } else {
+    labels.push(`Start (Age ${inputs.currentAge})`);
+    corpusValues.push(summary.corpusAtSwpStart !== undefined ? summary.corpusAtSwpStart : inputs.lumpsum);
     investedValues.push(cumInvested);
-    pointColors.push(idx === accumulationRows.length - 1 ? '#CD9B30' : '#061C41');
-    pointRadii.push(idx === accumulationRows.length - 1 ? 6 : 2.5);
+    pointColors.push('#CD9B30');
+    pointRadii.push(6);
     pointCustomMeta.push(null);
-  });
+  }
 
   // Retirement points (Rendered in both modes when SWP rows exist)
   if (retirementRows && retirementRows.length > 0) {
@@ -246,7 +255,7 @@ export function renderCharts(planData) {
     let chart2Labels = [];
     let chart2Datasets = [];
 
-    if (isSipMode) {
+    if (isSipMode && accumulationRows && accumulationRows.length > 0) {
       chart2Labels = accumulationRows.map(r => `Yr ${r.yearNumber} (${r.yearLabel || r.calendarYear})`);
       chart2Datasets = [
         {
@@ -428,7 +437,7 @@ export async function generateChartImagesForReport(planData) {
     const height = 500;
 
     // --- Chart 1: Corpus Progression Trajectory ---
-    if (accumulationRows && accumulationRows.length > 0) {
+    if ((accumulationRows && accumulationRows.length > 0) || (retirementRows && retirementRows.length > 0)) {
       const labels1 = [];
       const corpusValues = [];
       const investedValues = [];
@@ -436,29 +445,37 @@ export async function generateChartImagesForReport(planData) {
       const pointRadii = [];
 
       let cumInvested = (inputs && inputs.lumpsum) || 0;
-      accumulationRows.forEach((row, idx) => {
-        cumInvested += row.annualSip;
-        const yearLabelShort = isSipMode ? `Yr ${row.yearNumber}` : `Age ${row.age}`;
-        const yearPeriodLabel = row.yearLabel || row.calendarYear;
+      if (accumulationRows && accumulationRows.length > 0) {
+        accumulationRows.forEach((row, idx) => {
+          cumInvested += row.annualSip;
+          const yearLabelShort = isSipMode ? `Yr ${row.yearNumber}` : `Age ${row.age}`;
+          const yearPeriodLabel = row.yearLabel || row.calendarYear;
 
-        // If a future expense was deducted in this year, insert the immediate withdrawal dip point
-        if (row.futureExpense > 0) {
-          labels1.push(`${yearLabelShort} (-${formatCompactINR(row.futureExpense)})`);
-          corpusValues.push(row.netStartAmount);
-          investedValues.push(Math.max(0, cumInvested - row.annualSip));
-          pointColors.push('#891228'); // Red marker for goal withdrawal
-          pointRadii.push(5.5);
-        }
+          // If a future expense was deducted in this year, insert the immediate withdrawal dip point
+          if (row.futureExpense > 0) {
+            labels1.push(`${yearLabelShort} (-${formatCompactINR(row.futureExpense)})`);
+            corpusValues.push(row.netStartAmount);
+            investedValues.push(Math.max(0, cumInvested - row.annualSip));
+            pointColors.push('#891228'); // Red marker for goal withdrawal
+            pointRadii.push(5.5);
+          }
 
-        const label = isSipMode
-          ? `Yr ${row.yearNumber} (${yearPeriodLabel})`
-          : `Age ${row.age} (Y${row.yearNumber})`;
-        labels1.push(label);
-        corpusValues.push(row.endAmount);
+          const label = isSipMode
+            ? `Yr ${row.yearNumber} (${yearPeriodLabel})`
+            : `Age ${row.age} (Y${row.yearNumber})`;
+          labels1.push(label);
+          corpusValues.push(row.endAmount);
+          investedValues.push(cumInvested);
+          pointColors.push(idx === accumulationRows.length - 1 ? '#CD9B30' : '#061C41');
+          pointRadii.push(idx === accumulationRows.length - 1 ? 6 : 2.5);
+        });
+      } else {
+        labels1.push(`Start (Age ${(inputs && inputs.currentAge) || 60})`);
+        corpusValues.push((planData.summary && planData.summary.corpusAtSwpStart !== undefined) ? planData.summary.corpusAtSwpStart : cumInvested);
         investedValues.push(cumInvested);
-        pointColors.push(idx === accumulationRows.length - 1 ? '#CD9B30' : '#061C41');
-        pointRadii.push(idx === accumulationRows.length - 1 ? 6 : 2.5);
-      });
+        pointColors.push('#CD9B30');
+        pointRadii.push(6);
+      }
 
       if (retirementRows && retirementRows.length > 0) {
         retirementRows.forEach((row, idx) => {
@@ -618,7 +635,7 @@ export async function generateChartImagesForReport(planData) {
           borderRadius: 4,
         });
       }
-    } else if (accumulationRows && accumulationRows.length > 0) {
+    } else if (isSipMode && accumulationRows && accumulationRows.length > 0) {
       chart2Labels = accumulationRows.map((r) => `Yr ${r.yearNumber} (${r.yearLabel || r.calendarYear})`);
       chart2Datasets = [
         {
